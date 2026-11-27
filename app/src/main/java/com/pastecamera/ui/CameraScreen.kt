@@ -77,7 +77,7 @@ fun CameraScreen(viewModel: CameraViewModel) {
     var showEmptyRecent by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasPermission = it }
 
-    LaunchedEffect(state.message) { state.message?.let { snackbar.showSnackbar(it) } }
+    LaunchedEffect(state.messageId) { state.message?.let { snackbar.showSnackbar(it) } }
     LaunchedEffect(state.lastCapture) {
         if (state.lastCapture == null) {
             thumbnailVisible = false
