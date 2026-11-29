@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PasteCamera"
+rootProject.name = "pastecam"
 include(":app")

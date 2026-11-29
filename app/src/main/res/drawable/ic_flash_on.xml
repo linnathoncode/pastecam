@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="20"
+    android:viewportHeight="20">
+    <!-- Bold rounded lightning bolt matching design-system 20x20 hybrid style -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.3,2.5 L4.8,10.8 C4.4,11.3 4.8,12 5.4,12 H9.4 L8.4,17.1 C8.3,17.7 9.0,18.1 9.4,17.5 L15.2,9.2 C15.6,8.7 15.2,8 14.6,8 H10.8 L12.3,3.0 C12.5,2.4 11.7,2.0 11.3,2.5 Z" />
+</vector>

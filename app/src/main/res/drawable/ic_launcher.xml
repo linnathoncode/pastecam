@@ -1,13 +1,78 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+
+    <!-- Porcelain squircle tile -->
+    <path android:pathData="M35.5,1.5 H92.5 A34,34 0 0 1 126.5,35.5 V92.5 A34,34 0 0 1 92.5,126.5 H35.5 A34,34 0 0 1 1.5,92.5 V35.5 A34,34 0 0 1 35.5,1.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="128"
+                android:endY="128"
+                android:startX="0"
+                android:startY="0"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFF3EFE6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle radial Print Ink center halo (16% opacity) -->
+    <path android:pathData="M64,8 A56,56 0 1 0 64,120 A56,56 0 1 0 64,8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="64"
+                android:centerY="64"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item android:color="#29B86532" android:offset="0.0" />
+                <item android:color="#00B86532" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3-arc dashed shutter ring (r=35, stroke=15, round caps) -->
     <path
-        android:fillColor="@color/paste_camera_black"
-        android:pathData="M0,0h108v108h-108z" />
+        android:pathData="M75.97,31.11 A35,35 0 0 1 98.61,69.22 M86.50,90.81 A35,35 0 0 1 42.17,91.36 M29.53,70.08 A35,35 0 0 1 51.22,31.42"
+        android:strokeLineCap="round"
+        android:strokeWidth="15">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="108"
+                android:endY="102"
+                android:startX="20"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#FFD49B4B" android:offset="0.0" />
+                <item android:color="#FFB86532" android:offset="0.52" />
+                <item android:color="#FF8C4420" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center Print Ink dot -->
+    <path android:pathData="M64,51 A13,13 0 1 0 64,77 A13,13 0 1 0 64,51 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="108"
+                android:endY="102"
+                android:startX="20"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#FFD49B4B" android:offset="0.0" />
+                <item android:color="#FFB86532" android:offset="0.52" />
+                <item android:color="#FF8C4420" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Porcelain rim -->
     <path
-        android:fillColor="@color/paste_camera_accent"
-        android:pathData="M30,38h14l5,-7h10l5,7h14c3.3,0 6,2.7 6,6v28c0,3.3 -2.7,6 -6,6h-48c-3.3,0 -6,-2.7 -6,-6v-28c0,-3.3 2.7,-6 6,-6zM54,69a11,11 0,1 0,0 -22a11,11 0,0 0,0 22z" />
+        android:pathData="M35.5,1.5 H92.5 A34,34 0 0 1 126.5,35.5 V92.5 A34,34 0 0 1 92.5,126.5 H35.5 A34,34 0 0 1 1.5,92.5 V35.5 A34,34 0 0 1 35.5,1.5 Z"
+        android:strokeColor="#FFD8D0BE"
+        android:strokeWidth="2.2" />
 </vector>

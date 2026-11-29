@@ -1,0 +1,366 @@
+package com.pastecamera.ui
+
+// Full-screen freehand doodle editor over the captured image with undo, clear, color swatches, and stroke sizes.
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.pastecamera.R
+import com.pastecamera.storage.DoodleRenderer
+import com.pastecamera.storage.DoodleStroke
+import com.pastecamera.ui.components.RimEdge
+import com.pastecamera.ui.components.TactileIconButton
+import com.pastecamera.ui.components.porcelainSurface
+import com.pastecamera.ui.components.surfaceEdge
+import com.pastecamera.ui.theme.PorcelainTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private val DoodlePalette = listOf(
+    Color(0xFFB86532), // Print Ink copper
+    Color(0xFFDF4B43), // Crimson
+    Color(0xFFE5A030), // Amber
+    Color(0xFFFCFBF9), // Porcelain white
+    Color(0xFF181A1F), // Charcoal ink
+)
+
+private val StrokeWidthOptions = listOf(
+    0.007f to 6.dp,
+    0.014f to 10.dp,
+    0.025f to 15.dp,
+)
+
+@Composable
+fun DoodleScreen(
+    uri: Uri,
+    onDone: (List<DoodleStroke>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = PorcelainTheme.colors
+
+    BackHandler(onBack = onDismiss)
+
+    var imageBitmap by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    var selectedColor by remember { mutableStateOf(DoodlePalette.first()) }
+    var selectedWidth by remember { mutableFloatStateOf(StrokeWidthOptions[1].first) }
+    val strokes = remember { mutableStateListOf<DoodleStroke>() }
+    var activePoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+    var imageRect by remember { mutableStateOf(Rect.Zero) }
+
+    LaunchedEffect(uri) {
+        imageBitmap = withContext(Dispatchers.IO) {
+            runCatching { DoodleRenderer.decodeSoftwareBitmap(context, uri).asImageBitmap() }.getOrNull()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .porcelainSurface(colors.bg),
+    ) {
+        // Top Porcelain bar: Close | Undo + Clear | Done
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .porcelainSurface(colors.sub)
+                .surfaceEdge(RimEdge.Bottom)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TactileIconButton(
+                iconRes = R.drawable.ic_close,
+                contentDescription = "Close",
+                onClick = onDismiss,
+                size = 44.dp,
+                iconSize = 22.dp,
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TactileIconButton(
+                    iconRes = R.drawable.ic_undo,
+                    contentDescription = "Undo",
+                    onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                    modifier = Modifier.alpha(if (strokes.isNotEmpty()) 1f else 0.32f),
+                )
+                TactileIconButton(
+                    iconRes = R.drawable.ic_delete,
+                    contentDescription = "Clear",
+                    destructive = strokes.isNotEmpty(),
+                    onClick = { strokes.clear() },
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                    modifier = Modifier.alpha(if (strokes.isNotEmpty()) 1f else 0.32f),
+                )
+            }
+
+            TactileIconButton(
+                iconRes = R.drawable.ic_check,
+                contentDescription = "Apply doodle",
+                active = true,
+                onClick = {
+                    if (strokes.isEmpty()) onDismiss() else onDone(strokes.toList())
+                },
+                size = 44.dp,
+                iconSize = 24.dp,
+            )
+        }
+
+        // Interactive drawing canvas over the fitted captured image
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color(0xFF0E1013)),
+        ) {
+            val bitmap = imageBitmap
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(selectedColor, selectedWidth) {
+                        detectTapGestures { offset ->
+                            val rect = imageRect
+                            if (rect.width <= 0f || rect.height <= 0f) return@detectTapGestures
+                            if (!rect.contains(offset)) return@detectTapGestures
+                            val nx = ((offset.x - rect.left) / rect.width).coerceIn(0f, 1f)
+                            val ny = ((offset.y - rect.top) / rect.height).coerceIn(0f, 1f)
+                            strokes += DoodleStroke(
+                                points = listOf(nx to ny),
+                                colorArgb = selectedColor.toArgb(),
+                                widthFraction = selectedWidth,
+                            )
+                        }
+                    }
+                    .pointerInput(selectedColor, selectedWidth) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                val rect = imageRect
+                                if (rect.width <= 0f || rect.height <= 0f) return@detectDragGestures
+                                val nx = ((offset.x - rect.left) / rect.width).coerceIn(0f, 1f)
+                                val ny = ((offset.y - rect.top) / rect.height).coerceIn(0f, 1f)
+                                activePoints = listOf(nx to ny)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val rect = imageRect
+                                if (rect.width <= 0f || rect.height <= 0f) return@detectDragGestures
+                                val nx = ((change.position.x - rect.left) / rect.width).coerceIn(0f, 1f)
+                                val ny = ((change.position.y - rect.top) / rect.height).coerceIn(0f, 1f)
+                                activePoints = activePoints + (nx to ny)
+                            },
+                            onDragEnd = {
+                                if (activePoints.isNotEmpty()) {
+                                    strokes += DoodleStroke(
+                                        points = activePoints,
+                                        colorArgb = selectedColor.toArgb(),
+                                        widthFraction = selectedWidth,
+                                    )
+                                    activePoints = emptyList()
+                                }
+                            },
+                            onDragCancel = { activePoints = emptyList() },
+                        )
+                    },
+            ) {
+                if (bitmap == null) return@Canvas
+
+                val bmpW = bitmap.width.toFloat()
+                val bmpH = bitmap.height.toFloat()
+                val scale = minOf(size.width / bmpW, size.height / bmpH)
+                val drawW = bmpW * scale
+                val drawH = bmpH * scale
+                val left = (size.width - drawW) / 2f
+                val top = (size.height - drawH) / 2f
+                val rect = Rect(left, top, left + drawW, top + drawH)
+                imageRect = rect
+
+                drawImage(
+                    image = bitmap,
+                    dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+                    dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
+                )
+
+                val minDim = minOf(drawW, drawH)
+
+                fun drawStroke(stroke: DoodleStroke) {
+                    if (stroke.points.isEmpty()) return
+                    val color = Color(stroke.colorArgb)
+                    val widthPx = (stroke.widthFraction * minDim).coerceAtLeast(2f)
+                    if (stroke.points.size == 1) {
+                        val (nx, ny) = stroke.points[0]
+                        drawCircle(
+                            color = color,
+                            radius = widthPx / 2f,
+                            center = Offset(rect.left + nx * rect.width, rect.top + ny * rect.height),
+                        )
+                        return
+                    }
+                    val path = Path().apply {
+                        val (fx, fy) = stroke.points[0]
+                        moveTo(rect.left + fx * rect.width, rect.top + fy * rect.height)
+                        for (i in 1 until stroke.points.size) {
+                            val (px, py) = stroke.points[i - 1]
+                            val (cx, cy) = stroke.points[i]
+                            val mx = rect.left + (px + cx) * 0.5f * rect.width
+                            val my = rect.top + (py + cy) * 0.5f * rect.height
+                            quadraticTo(
+                                rect.left + px * rect.width,
+                                rect.top + py * rect.height,
+                                mx,
+                                my,
+                            )
+                        }
+                        val (lx, ly) = stroke.points.last()
+                        lineTo(rect.left + lx * rect.width, rect.top + ly * rect.height)
+                    }
+                    drawPath(
+                        path = path,
+                        color = color,
+                        style = Stroke(
+                            width = widthPx,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
+
+                for (stroke in strokes) drawStroke(stroke)
+                if (activePoints.isNotEmpty()) {
+                    drawStroke(
+                        DoodleStroke(
+                            points = activePoints,
+                            colorArgb = selectedColor.toArgb(),
+                            widthFraction = selectedWidth,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Bottom Porcelain tool bar: Color swatches | Stroke widths
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .porcelainSurface(colors.sub)
+                .surfaceEdge(RimEdge.Top)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (swatch in DoodlePalette) {
+                    val isSelected = swatch == selectedColor
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(2.dp, colors.ink, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(swatch, CircleShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { selectedColor = swatch },
+                            )
+                            .semantics { contentDescription = "Select ink color" },
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for ((fraction, dotSize) in StrokeWidthOptions) {
+                    val isSelected = selectedWidth == fraction
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { selectedWidth = fraction },
+                            )
+                            .semantics { contentDescription = "Select brush size" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(dotSize)
+                                .clip(CircleShape)
+                                .background(if (isSelected) colors.accent else colors.ink2),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

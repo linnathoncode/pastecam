@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paste_camera_black">#101114</color>
-    <color name="paste_camera_white">#FAF9FF</color>
-    <color name="paste_camera_accent">#D6E3FF</color>
-    <color name="paste_camera_accent_dark">#ABC7FF</color>
+    <color name="porcelain_bg_light">#FCFBF9</color>
+    <color name="porcelain_sub_light">#F4F2EC</color>
+    <color name="porcelain_bg_dark">#131518</color>
+    <color name="porcelain_sub_dark">#191C20</color>
+    <color name="pastecam_cta_light">#B86532</color>
+    <color name="pastecam_cta_dark">#9A5328</color>
 </resources>
