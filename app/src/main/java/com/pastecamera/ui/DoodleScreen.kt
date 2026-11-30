@@ -1,6 +1,6 @@
 package com.pastecamera.ui
 
-// Full-screen freehand doodle editor over the captured image with undo, clear, color swatches, and stroke sizes.
+// Full-screen freehand doodle editor over the captured image with undo (including Clear), swatches and brush sizes.
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -14,12 +14,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -32,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -48,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -56,28 +61,39 @@ import com.pastecamera.R
 import com.pastecamera.storage.DoodleRenderer
 import com.pastecamera.storage.DoodleStroke
 import com.pastecamera.ui.components.RimEdge
+import com.pastecamera.ui.components.TactileButton
+import com.pastecamera.ui.components.TactileButtonVariant
+import com.pastecamera.ui.components.focusRing
 import com.pastecamera.ui.components.TactileIconButton
 import com.pastecamera.ui.components.porcelainSurface
 import com.pastecamera.ui.components.surfaceEdge
+import com.pastecamera.ui.theme.DesignRadii
+import com.pastecamera.ui.theme.DesignType
+import com.pastecamera.ui.theme.MinTouchTarget
 import com.pastecamera.ui.theme.PorcelainTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+private data class Swatch(val name: String, val color: Color)
+
 private val DoodlePalette = listOf(
-    Color(0xFFB86532), // Print Ink copper
-    Color(0xFFDF4B43), // Crimson
-    Color(0xFFE5A030), // Amber
-    Color(0xFFFCFBF9), // Porcelain white
-    Color(0xFF181A1F), // Charcoal ink
+    Swatch("Copper", Color(0xFFB86532)),
+    Swatch("Red", Color(0xFFDF4B43)),
+    Swatch("Amber", Color(0xFFE5A030)),
+    Swatch("White", Color(0xFFFCFBF9)),
+    Swatch("Black", Color(0xFF181A1F)),
 )
+
+private data class BrushSize(val name: String, val widthFraction: Float, val dot: androidx.compose.ui.unit.Dp)
 
 private val StrokeWidthOptions = listOf(
-    0.007f to 6.dp,
-    0.014f to 10.dp,
-    0.025f to 15.dp,
+    BrushSize("Thin", 0.007f, 6.dp),
+    BrushSize("Medium", 0.014f, 10.dp),
+    BrushSize("Thick", 0.025f, 15.dp),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DoodleScreen(
     uri: Uri,
@@ -87,12 +103,49 @@ fun DoodleScreen(
     val context = LocalContext.current
     val colors = PorcelainTheme.colors
 
-    BackHandler(onBack = onDismiss)
-
     var imageBitmap by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
-    var selectedColor by remember { mutableStateOf(DoodlePalette.first()) }
-    var selectedWidth by remember { mutableFloatStateOf(StrokeWidthOptions[1].first) }
+    var selectedColor by remember { mutableStateOf(DoodlePalette.first().color) }
+    var selectedWidth by remember { mutableFloatStateOf(StrokeWidthOptions[1].widthFraction) }
     val strokes = remember { mutableStateListOf<DoodleStroke>() }
+    // Every edit pushes the previous stroke list, so Undo also brings back a Clear.
+    val history = remember { mutableStateListOf<List<DoodleStroke>>() }
+    var confirmDiscard by remember { mutableStateOf(false) }
+
+    fun commit(change: () -> Unit) {
+        history += strokes.toList()
+        change()
+    }
+    fun undo() {
+        val previous = history.removeLastOrNull() ?: return
+        strokes.clear()
+        strokes.addAll(previous)
+    }
+    val requestClose = { if (strokes.isEmpty()) onDismiss() else confirmDiscard = true }
+
+    BackHandler(onBack = requestClose)
+
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            containerColor = colors.bg,
+            shape = RoundedCornerShape(DesignRadii.Window),
+            title = { Text("Discard your drawing?", style = DesignType.Section, color = colors.ink) },
+            text = { Text("The photo stays as it was.", style = DesignType.Body, color = colors.ink2) },
+            confirmButton = {
+                TactileButton(
+                    text = "Discard",
+                    variant = TactileButtonVariant.Destructive,
+                    onClick = {
+                        confirmDiscard = false
+                        onDismiss()
+                    },
+                )
+            },
+            dismissButton = {
+                TactileButton(text = "Keep drawing", onClick = { confirmDiscard = false })
+            },
+        )
+    }
     var activePoints by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     var imageRect by remember { mutableStateOf(Rect.Zero) }
 
@@ -121,8 +174,7 @@ fun DoodleScreen(
             TactileIconButton(
                 iconRes = R.drawable.ic_close,
                 contentDescription = "Close",
-                onClick = onDismiss,
-                size = 44.dp,
+                onClick = requestClose,
                 iconSize = 22.dp,
             )
 
@@ -130,19 +182,17 @@ fun DoodleScreen(
                 TactileIconButton(
                     iconRes = R.drawable.ic_undo,
                     contentDescription = "Undo",
-                    onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
-                    size = 44.dp,
+                    enabled = history.isNotEmpty(),
+                    onClick = ::undo,
                     iconSize = 22.dp,
-                    modifier = Modifier.alpha(if (strokes.isNotEmpty()) 1f else 0.32f),
                 )
                 TactileIconButton(
                     iconRes = R.drawable.ic_delete,
-                    contentDescription = "Clear",
-                    destructive = strokes.isNotEmpty(),
-                    onClick = { strokes.clear() },
-                    size = 44.dp,
+                    contentDescription = "Clear drawing",
+                    destructive = true,
+                    enabled = strokes.isNotEmpty(),
+                    onClick = { commit { strokes.clear() } },
                     iconSize = 22.dp,
-                    modifier = Modifier.alpha(if (strokes.isNotEmpty()) 1f else 0.32f),
                 )
             }
 
@@ -153,7 +203,6 @@ fun DoodleScreen(
                 onClick = {
                     if (strokes.isEmpty()) onDismiss() else onDone(strokes.toList())
                 },
-                size = 44.dp,
                 iconSize = 24.dp,
             )
         }
@@ -176,11 +225,13 @@ fun DoodleScreen(
                             if (!rect.contains(offset)) return@detectTapGestures
                             val nx = ((offset.x - rect.left) / rect.width).coerceIn(0f, 1f)
                             val ny = ((offset.y - rect.top) / rect.height).coerceIn(0f, 1f)
-                            strokes += DoodleStroke(
-                                points = listOf(nx to ny),
-                                colorArgb = selectedColor.toArgb(),
-                                widthFraction = selectedWidth,
-                            )
+                            commit {
+                                strokes += DoodleStroke(
+                                    points = listOf(nx to ny),
+                                    colorArgb = selectedColor.toArgb(),
+                                    widthFraction = selectedWidth,
+                                )
+                            }
                         }
                     }
                     .pointerInput(selectedColor, selectedWidth) {
@@ -202,11 +253,12 @@ fun DoodleScreen(
                             },
                             onDragEnd = {
                                 if (activePoints.isNotEmpty()) {
-                                    strokes += DoodleStroke(
+                                    val finished = DoodleStroke(
                                         points = activePoints,
                                         colorArgb = selectedColor.toArgb(),
                                         widthFraction = selectedWidth,
                                     )
+                                    commit { strokes += finished }
                                     activePoints = emptyList()
                                 }
                             },
@@ -289,72 +341,76 @@ fun DoodleScreen(
             }
         }
 
-        // Bottom Porcelain tool bar: Color swatches | Stroke widths
-        Row(
+        // Bottom Porcelain tool bar: Color swatches | Brush sizes. Eight 48dp targets need 384dp, so narrow
+        // phones put the brushes on a second line instead of clipping them.
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .porcelainSurface(colors.sub)
                 .surfaceEdge(RimEdge.Top)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 for (swatch in DoodlePalette) {
-                    val isSelected = swatch == selectedColor
+                    val isSelected = swatch.color == selectedColor
                     val interaction = remember { MutableInteractionSource() }
+                    // 48dp touch target around a 30dp swatch.
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(2.dp, colors.ink, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(3.dp)
-                            .clip(CircleShape)
-                            .background(swatch, CircleShape)
+                            .size(MinTouchTarget)
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null,
-                                role = Role.Button,
-                                onClick = { selectedColor = swatch },
+                                role = Role.RadioButton,
+                                onClick = { selectedColor = swatch.color },
                             )
-                            .semantics { contentDescription = "Select ink color" },
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for ((fraction, dotSize) in StrokeWidthOptions) {
-                    val isSelected = selectedWidth == fraction
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { selectedWidth = fraction },
-                            )
-                            .semantics { contentDescription = "Select brush size" },
+                            .semantics {
+                                contentDescription = "${swatch.name} ink"
+                                selected = isSelected
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(dotSize)
+                                .size(32.dp)
+                                .focusRing(interaction, CircleShape)
+                                .then(if (isSelected) Modifier.border(2.dp, colors.ink, CircleShape) else Modifier)
+                                .padding(4.dp)
+                                .clip(CircleShape)
+                                .background(swatch.color, CircleShape)
+                                // Outline every swatch so white reads on the light bar and black on the dark one.
+                                .border(1.dp, colors.ink2.copy(alpha = 0.7f), CircleShape),
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                for (brush in StrokeWidthOptions) {
+                    val isSelected = selectedWidth == brush.widthFraction
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .size(MinTouchTarget)
+                            .clip(CircleShape)
+                            .focusRing(interaction, CircleShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.RadioButton,
+                                onClick = { selectedWidth = brush.widthFraction },
+                            )
+                            .semantics {
+                                contentDescription = "${brush.name} brush"
+                                selected = isSelected
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(brush.dot)
                                 .clip(CircleShape)
                                 .background(if (isSelected) colors.accent else colors.ink2),
                         )

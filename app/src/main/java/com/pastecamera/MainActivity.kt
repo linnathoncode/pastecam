@@ -3,6 +3,7 @@ package com.pastecamera
 // Entry activity hosting the Porcelain-themed CameraScreen with edge-to-edge system bars.
 
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -34,7 +35,12 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            PasteCameraTheme(darkTheme = darkTheme) {
+            val reducedMotion = Settings.Global.getFloat(
+                contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+            PasteCameraTheme(darkTheme = darkTheme, reducedMotion = reducedMotion) {
                 CameraScreen(viewModel)
             }
         }

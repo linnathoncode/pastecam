@@ -15,6 +15,8 @@ Open this folder in Android Studio, allow Gradle to sync, then run the `app` con
 - The app never writes a normal capture to your gallery.
 - Save writes the current photo to `Pictures/pastecam/`.
 - Share is available when paste is not supported by the destination app.
+- Delete removes the photo and clears it from the clipboard. Undo in the toast brings it back for a few seconds.
+- Draw on a photo from its sheet; Apply copies the drawn version to the clipboard.
 - The app keeps the current capture, removes captures older than 24 hours, and limits older files to 20.
 
 Clipboard image support varies by receiving app. Test paste behavior on the specific Android apps you use.

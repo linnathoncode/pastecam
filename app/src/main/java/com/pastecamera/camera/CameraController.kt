@@ -19,12 +19,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import kotlin.math.pow
 
 data class CameraZoomState(
     val zoomRatio: Float = 1f,
     val minZoomRatio: Float = 1f,
     val maxZoomRatio: Float = 4f,
-    val linearZoom: Float = 0f,
 )
 
 class CameraController(private val context: Context) {
@@ -45,7 +45,6 @@ class CameraController(private val context: Context) {
             zoomRatio = state.zoomRatio,
             minZoomRatio = state.minZoomRatio,
             maxZoomRatio = state.maxZoomRatio,
-            linearZoom = state.linearZoom,
         )
     }
 
@@ -110,10 +109,6 @@ class CameraController(private val context: Context) {
         )
     }
 
-    fun setLinearZoom(linearZoom: Float) {
-        camera?.cameraControl?.setLinearZoom(linearZoom.coerceIn(0f, 1f))
-    }
-
     fun setZoomRatio(ratio: Float) {
         val current = camera?.cameraInfo?.zoomState?.value ?: return
         camera?.cameraControl?.setZoomRatio(
@@ -131,21 +126,16 @@ class CameraController(private val context: Context) {
         camera?.cameraControl?.setZoomRatio(targetRatio)
     }
 
-    /** Adjusts linear zoom smoothly during a one-handed vertical drag gesture. */
-    fun adjustZoomByLinearDelta(delta: Float) {
+    /**
+     * One-handed vertical drag: zoom moves in octaves (one octave = 2x), so every doubling costs the same drag
+     * distance across the whole range instead of bunching the telephoto end into a few millimetres.
+     */
+    fun adjustZoomByOctaves(octaves: Float) {
         val current = camera?.cameraInfo?.zoomState?.value ?: return
-        val targetLinear = (current.linearZoom + delta).coerceIn(0f, 1f)
-        camera?.cameraControl?.setLinearZoom(targetLinear)
-    }
-
-    /** Double-tap quick toggle between 1.0x and 2.0x (clamped to device max). */
-    fun toggleQuickZoom() {
-        val current = camera?.cameraInfo?.zoomState?.value ?: return
-        val target = if (current.zoomRatio >= 1.5f) {
-            1f.coerceIn(current.minZoomRatio, current.maxZoomRatio)
-        } else {
-            2f.coerceAtMost(current.maxZoomRatio)
-        }
-        camera?.cameraControl?.setZoomRatio(target)
+        val targetRatio = (current.zoomRatio * 2f.pow(octaves)).coerceIn(
+            current.minZoomRatio,
+            current.maxZoomRatio,
+        )
+        camera?.cameraControl?.setZoomRatio(targetRatio)
     }
 }

@@ -13,7 +13,12 @@ import com.pastecamera.storage.DoodleRenderer
 import com.pastecamera.storage.DoodleStroke
 import com.pastecamera.storage.ImageSaver
 import com.pastecamera.storage.TemporaryImageStore
+import com.pastecamera.ui.components.ToastAction
+import com.pastecamera.ui.components.ToastMessage
 import com.pastecamera.ui.components.ToastTone
+import com.pastecamera.ui.theme.DesignMotion
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,10 +32,7 @@ data class CameraUiState(
     val isCapturing: Boolean = false,
     val flashMode: Int = ImageCapture.FLASH_MODE_OFF,
     val isFrontCamera: Boolean = false,
-    val message: String? = null,
-    val messageTone: ToastTone = ToastTone.Positive,
-    // Bumped on every message so repeating the same text still shows a toast.
-    val messageId: Long = 0,
+    val toast: ToastMessage? = null,
     val showPreview: Boolean = false,
     val showDoodle: Boolean = false,
 )
@@ -43,6 +45,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val zoomState: StateFlow<CameraZoomState> = controller.zoomState
 
     private var lastFile: File? = null
+    private var toastCounter = 0L
+
+    // A deleted capture waits here until its Undo toast times out.
+    private var pendingDelete: Pair<File, Uri>? = null
+    private var pendingDeleteJob: Job? = null
     private val _state = MutableStateFlow(CameraUiState())
     val state: StateFlow<CameraUiState> = _state.asStateFlow()
 
@@ -50,13 +57,28 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         store.cleanup()
     }
 
-    private fun CameraUiState.withMessage(text: String?, tone: ToastTone = ToastTone.Positive) =
-        copy(message = text, messageTone = tone, messageId = messageId + 1)
+    private fun CameraUiState.withToast(
+        text: String,
+        tone: ToastTone = ToastTone.Positive,
+        action: ToastAction? = null,
+    ) = copy(toast = ToastMessage(text, tone, action, id = ++toastCounter))
+
+    fun dismissToast() {
+        _state.value = _state.value.copy(toast = null)
+    }
+
+    fun onToastAction(action: ToastAction) {
+        when (action) {
+            ToastAction.Undo -> undoDelete()
+            ToastAction.Retry -> capture()
+        }
+    }
 
     fun capture() {
         if (_state.value.isCapturing) return
         val file = store.createCaptureFile()
-        _state.value = _state.value.copy(isCapturing = true).withMessage(null)
+        finishPendingDelete()
+        _state.value = _state.value.copy(isCapturing = true, toast = null)
         controller.capture(
             file,
             onSuccess = {
@@ -65,13 +87,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 lastFile = file
                 store.rememberCurrent(file)
                 store.cleanup()
-                _state.value = _state.value.copy(lastCapture = uri, isCapturing = false)
+                _state.value = _state.value
+                    .copy(lastCapture = uri, isCapturing = false)
+                    .withToast("Copied. Paste it anywhere")
             },
-            onError = { error ->
+            onError = {
                 file.delete()
                 _state.value = _state.value
                     .copy(isCapturing = false)
-                    .withMessage(error.message ?: "Could not take photo", ToastTone.Negative)
+                    .withToast("Couldn't take the photo", ToastTone.Negative, ToastAction.Retry)
             },
         )
     }
@@ -91,9 +115,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _state.value = _state.value.copy(isFrontCamera = !_state.value.isFrontCamera)
     }
 
-    fun setLinearZoom(linearZoom: Float) = controller.setLinearZoom(linearZoom)
     fun setZoomRatio(ratio: Float) = controller.setZoomRatio(ratio)
-    fun toggleQuickZoom() = controller.toggleQuickZoom()
 
     fun openPreview() {
         if (_state.value.lastCapture != null) _state.value = _state.value.copy(showPreview = true)
@@ -126,15 +148,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 lastFile = destination
                 store.rememberCurrent(destination)
                 store.cleanup()
-                _state.value = _state.value.copy(
-                    lastCapture = uri,
-                    showDoodle = false,
-                )
+                // Back to the sheet the editor was opened from, showing the drawn version.
+                _state.value = _state.value
+                    .copy(lastCapture = uri, showDoodle = false, showPreview = true)
+                    .withToast("Doodle copied")
             } else {
                 destination.delete()
                 _state.value = _state.value
-                    .copy(showDoodle = false)
-                    .withMessage("Could not save doodle", ToastTone.Negative)
+                    .copy(showDoodle = false, showPreview = true)
+                    .withToast("Couldn't save the doodle", ToastTone.Negative)
             }
         }
     }
@@ -142,17 +164,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun copyAgain() {
         _state.value.lastCapture?.let {
             clipboard.copy(it)
-            _state.value = _state.value.withMessage("Copied", ToastTone.Positive)
+            _state.value = _state.value.withToast("Copied")
         }
     }
 
     fun save() {
         _state.value.lastCapture?.let { uri ->
             val saved = saver.saveToGallery(uri).isSuccess
-            _state.value = _state.value.withMessage(
-                text = if (saved) "Saved to gallery" else "Could not save image",
-                tone = if (saved) ToastTone.Positive else ToastTone.Negative,
-            )
+            _state.value = if (saved) {
+                _state.value.withToast("Saved to Pictures/pastecam")
+            } else {
+                _state.value.withToast("Couldn't save to the gallery", ToastTone.Negative)
+            }
         }
     }
 
@@ -169,10 +192,43 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Removes the capture from view and from the clipboard right away, but keeps the file until the Undo toast
+     * times out, so a mistaken tap costs nothing.
+     */
     fun delete() {
-        lastFile?.let(store::delete)
+        val file = lastFile ?: return
+        val uri = _state.value.lastCapture ?: return
+        finishPendingDelete()
+        clipboard.clearIfOurs()
+        pendingDelete = file to uri
         lastFile = null
-        _state.value = CameraUiState(messageId = _state.value.messageId)
-            .withMessage("Temporary image deleted", ToastTone.Signal)
+        _state.value = _state.value
+            .copy(lastCapture = null, showPreview = false, showDoodle = false)
+            .withToast("Photo deleted", ToastTone.Signal, ToastAction.Undo)
+        pendingDeleteJob = viewModelScope.launch {
+            delay(DesignMotion.ToastWithActionMs)
+            finishPendingDelete()
+        }
+    }
+
+    private fun undoDelete() {
+        val (file, uri) = pendingDelete ?: return
+        pendingDeleteJob?.cancel()
+        pendingDelete = null
+        lastFile = file
+        clipboard.copy(uri)
+        _state.value = _state.value.copy(lastCapture = uri).withToast("Photo restored and copied")
+    }
+
+    private fun finishPendingDelete() {
+        pendingDeleteJob?.cancel()
+        pendingDeleteJob = null
+        pendingDelete?.let { (file, _) -> store.delete(file) }
+        pendingDelete = null
+    }
+
+    override fun onCleared() {
+        finishPendingDelete()
     }
 }

@@ -34,25 +34,17 @@ data class PorcelainColors(
     val lineStrong: Color,
     val ink: Color,
     val ink2: Color,
-    val ink3: Color,
     val cta: Color,
     val accent: Color,
-    val ctaHover: Color,
     val ctaPress: Color,
     val onCta: Color,
-    val sel: Color,
-    val pos: Color,
     val neg: Color,
     val signal: Color,
-    val signalMid: Color,
-    val signalDim: Color,
     val surfaceRim: Color,
     val pressBevelTopLeft: Color,
     val pressBevelBottomRight: Color,
     val pressCtaBevelTopLeft: Color,
     val pressCtaBevelBottomRight: Color,
-    val railTopLeft: Color,
-    val railBottomRight: Color,
     val printInkStopStart: Color,
     val printInkStopMid: Color,
     val printInkStopEnd: Color,
@@ -67,25 +59,18 @@ val PorcelainLightColors = PorcelainColors(
     lineStrong = Color(0xFFD4CFC4),
     ink = Color(0xFF181A1F),
     ink2 = Color(0xFF515661),
-    ink3 = Color(0xFF787D87),
-    cta = Color(0xFFB86532),
+    // Darker than the Print Ink accent so on-CTA labels clear WCAG AA (5.0:1 against onCta).
+    cta = Color(0xFFA35A2D),
     accent = Color(0xFFB86532),
-    ctaHover = Color(0xFFA55C30),
-    ctaPress = Color(0xFF98562E),
+    ctaPress = Color(0xFF8E4E27),
     onCta = Color(0xFFFCFBF9),
-    sel = Color(0xFFF4E9E1),
-    pos = Color(0xFF1E7E48),
     neg = Color(0xFFB8423A),
     signal = Color(0xFF87502F),
-    signalMid = Color(0xFF70350C),
-    signalDim = Color(0xFF8F6247),
     surfaceRim = Color(0xCCFFFFFF),
     pressBevelTopLeft = Color(0x473D2F17),
     pressBevelBottomRight = Color(0xD4FFFFFF),
     pressCtaBevelTopLeft = Color(0x6B3E1A08),
     pressCtaBevelBottomRight = Color(0x5CFFE0C6),
-    railTopLeft = Color(0x403D2F17),
-    railBottomRight = Color(0xCCFFFFFF),
     printInkStopStart = Color(0xFFD49B4B),
     printInkStopMid = Color(0xFFB86532),
     printInkStopEnd = Color(0xFF8C4420),
@@ -100,25 +85,17 @@ val PorcelainDarkColors = PorcelainColors(
     lineStrong = Color(0xFF343A44),
     ink = Color(0xFFF0EFEA),
     ink2 = Color(0xFF9EA3AD),
-    ink3 = Color(0xFF747B86),
     cta = Color(0xFF9A5328),
     accent = Color(0xFFD49B4B),
-    ctaHover = Color(0xFFA76330),
     ctaPress = Color(0xFF824725),
     onCta = Color(0xFFF6F7F8),
-    sel = Color(0xFF231D1A),
-    pos = Color(0xFF4ADE80),
     neg = Color(0xFFDF6B62),
     signal = Color(0xFFFFC391),
-    signalMid = Color(0xFFD39A71),
-    signalDim = Color(0xFFAA7555),
     surfaceRim = Color(0x12FFFFFF),
     pressBevelTopLeft = Color(0x94000000),
     pressBevelBottomRight = Color(0x47FFFFFF),
     pressCtaBevelTopLeft = Color(0x99180A03),
     pressCtaBevelBottomRight = Color(0x33FFD4AE),
-    railTopLeft = Color(0x99000000),
-    railBottomRight = Color(0x57FFFFFF),
     printInkStopStart = Color(0xFFD49B4B),
     printInkStopMid = Color(0xFFB86532),
     printInkStopEnd = Color(0xFF8C4420),
@@ -128,19 +105,17 @@ object DesignRadii {
     val Control = 9.dp
     val Panel = 11.dp
     val Window = 15.dp
-    val Checkbox = 4.dp
-    val Rail = 3.dp
-    val Thumb = 5.dp
 }
 
 object DesignMotion {
     const val ControlMs = 120
-    const val SwitchMs = 225
     const val ToastMs = 150
-    const val SheetMs = 160
     const val ScaleButton = 0.96f
-    const val ScaleRow = 0.98f
     const val ScaleCompact = 0.94f
+
+    // Flipbook's toast timings: a toast with a button stays longer, so there's time to read it and decide.
+    const val ToastPlainMs = 4_500L
+    const val ToastWithActionMs = 9_000L
 }
 
 object DesignType {
@@ -194,3 +169,9 @@ object DesignType {
 }
 
 val LocalPorcelainColors = staticCompositionLocalOf { PorcelainDarkColors }
+
+/** True when the system animator scale is 0 (Settings > Accessibility > Remove animations). */
+val LocalReducedMotion = staticCompositionLocalOf { false }
+
+/** Minimum touch target for every tappable control. */
+val MinTouchTarget = 48.dp

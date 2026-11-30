@@ -54,12 +54,16 @@ private val PasteCameraTypography = Typography(
 @Composable
 fun PasteCameraTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val porcelain = if (darkTheme) PorcelainDarkColors else PorcelainLightColors
     val colorScheme = if (darkTheme) PasteCameraDarkScheme else PasteCameraLightScheme
 
-    CompositionLocalProvider(LocalPorcelainColors provides porcelain) {
+    CompositionLocalProvider(
+        LocalPorcelainColors provides porcelain,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = PasteCameraTypography,

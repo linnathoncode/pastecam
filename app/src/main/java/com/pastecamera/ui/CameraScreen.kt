@@ -1,10 +1,15 @@
 package com.pastecamera.ui
 
-// Main camera screen: Porcelain chrome bars, gesture-driven viewfinder with transparent zoom chips, and capture sheets.
+// Main camera screen: Porcelain chrome bars, gesture-driven viewfinder with zoom chips, capture sheet and toasts.
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -14,9 +19,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,11 +33,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -38,18 +48,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,36 +72,44 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pastecamera.R
 import com.pastecamera.camera.CameraViewModel
 import com.pastecamera.camera.CameraZoomState
-import com.pastecamera.ui.components.ControlEasing
 import com.pastecamera.ui.components.PorcelainToast
 import com.pastecamera.ui.components.PrintInkShutterButton
 import com.pastecamera.ui.components.RimEdge
 import com.pastecamera.ui.components.TactileButton
 import com.pastecamera.ui.components.TactileButtonVariant
 import com.pastecamera.ui.components.TactileIconButton
+import com.pastecamera.ui.components.controlSpec
+import com.pastecamera.ui.components.focusRing
 import com.pastecamera.ui.components.formatZoomRatio
 import com.pastecamera.ui.components.porcelainSurface
 import com.pastecamera.ui.components.surfaceEdge
 import com.pastecamera.ui.theme.DesignMotion
 import com.pastecamera.ui.theme.DesignRadii
 import com.pastecamera.ui.theme.DesignType
+import com.pastecamera.ui.theme.MinTouchTarget
 import com.pastecamera.ui.theme.PorcelainTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -98,28 +121,28 @@ fun CameraScreen(viewModel: CameraViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val zoom by viewModel.zoomState.collectAsStateWithLifecycle()
 
-    var hasPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    var activeToast by remember { mutableStateOf<String?>(null) }
-    var showEmptyRecent by remember { mutableStateOf(false) }
+    var hasPermission by remember { mutableStateOf(context.hasCameraPermission()) }
+    // Set after a denial the system will no longer prompt for ("Don't ask again" or two denials).
+    var permanentlyDenied by remember { mutableStateOf(false) }
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var focusTick by remember { mutableLongStateOf(0L) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { hasPermission = it }
+    ) { granted ->
+        hasPermission = granted
+        permanentlyDenied = !granted &&
+            context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
+    }
 
-    LaunchedEffect(state.messageId) {
-        val msg = state.message
-        activeToast = msg
-        if (msg != null) {
-            delay(2_000)
-            activeToast = null
+    // Coming back from Settings re-checks the permission.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) hasPermission = context.hasCameraPermission()
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(focusTick) {
@@ -134,7 +157,15 @@ fun CameraScreen(viewModel: CameraViewModel) {
     }
 
     if (!hasPermission) {
-        PermissionScreen { permissionLauncher.launch(Manifest.permission.CAMERA) }
+        PermissionScreen(
+            permanentlyDenied = permanentlyDenied,
+            onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+            onOpenSettings = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                )
+            },
+        )
         return
     }
 
@@ -148,12 +179,10 @@ fun CameraScreen(viewModel: CameraViewModel) {
         ) {
             TopChromeBar(
                 lastCapture = lastCapture,
-                onOpenRecent = {
-                    if (lastCapture != null) viewModel.openPreview() else showEmptyRecent = true
-                },
+                onOpenRecent = viewModel::openPreview,
             )
 
-            // Live viewfinder with pinch-to-zoom, one-handed vertical drag zoom, double-tap zoom, and tap-to-focus.
+            // Live viewfinder with pinch-to-zoom, one-handed vertical drag zoom and tap-to-focus.
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -173,24 +202,24 @@ fun CameraScreen(viewModel: CameraViewModel) {
                     FocusReticle(point = point)
                 }
 
-                // Simple transparent zoom controls floating over the bottom of the viewfinder
-                if (zoom.maxZoomRatio > zoom.minZoomRatio + 0.05f) {
-                    TransparentZoomBar(
-                        zoom = zoom,
-                        onSelectRatio = viewModel::setZoomRatio,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 16.dp),
-                    )
-                }
-
-                PorcelainToast(
-                    message = activeToast,
-                    tone = state.messageTone,
+                Column(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 12.dp, start = 16.dp, end = 16.dp),
-                )
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // While the sheet is up, its own copy of the toast shows above the scrim instead.
+                    PorcelainToast(
+                        message = if (state.showPreview) null else state.toast,
+                        onAction = viewModel::onToastAction,
+                        onDismiss = viewModel::dismissToast,
+                    )
+                    if (zoom.maxZoomRatio > zoom.minZoomRatio + 0.05f) {
+                        ZoomBar(zoom = zoom, onSelectRatio = viewModel::setZoomRatio)
+                    }
+                }
             }
 
             BottomControlDeck(
@@ -214,6 +243,13 @@ fun CameraScreen(viewModel: CameraViewModel) {
     if (state.showPreview && lastCapture != null) {
         CaptureSheet(
             uri = lastCapture,
+            toast = {
+                PorcelainToast(
+                    message = state.toast,
+                    onAction = viewModel::onToastAction,
+                    onDismiss = viewModel::dismissToast,
+                )
+            },
             onCopy = viewModel::copyAgain,
             onDraw = viewModel::openDoodle,
             onSave = viewModel::save,
@@ -222,10 +258,15 @@ fun CameraScreen(viewModel: CameraViewModel) {
             onDismiss = viewModel::closePreview,
         )
     }
+}
 
-    if (showEmptyRecent) {
-        EmptyRecentSheet { showEmptyRecent = false }
-    }
+private fun Context.hasCameraPermission() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -240,7 +281,8 @@ private fun TopChromeBar(
             .porcelainSurface(colors.sub)
             .surfaceEdge(RimEdge.Bottom)
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -262,54 +304,52 @@ private fun TopChromeBar(
             )
         }
 
-        LatestCaptureControl(uri = lastCapture, onClick = onOpenRecent)
+        // Only the last photo is reachable from here, so there's no button until one exists.
+        if (lastCapture != null) LatestCaptureControl(uri = lastCapture, onClick = onOpenRecent)
     }
 }
 
 @Composable
 private fun LatestCaptureControl(
-    uri: Uri?,
+    uri: Uri,
     onClick: () -> Unit,
 ) {
     val colors = PorcelainTheme.colors
-    if (uri == null) {
-        TactileIconButton(
-            iconRes = R.drawable.ic_file,
-            contentDescription = "Open recent captures",
-            onClick = onClick,
-            size = 38.dp,
-            iconSize = 21.dp,
-        )
-        return
-    }
-
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) DesignMotion.ScaleCompact else 1f,
-        animationSpec = tween(DesignMotion.ControlMs, easing = ControlEasing),
+        animationSpec = controlSpec(),
         label = "thumbPreviewScale",
     )
     val shape = RoundedCornerShape(DesignRadii.Control)
 
+    // 48dp touch target around a 36dp thumbnail.
     Box(
         modifier = Modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .size(36.dp)
-            .clip(shape)
-            .border(1.dp, colors.lineStrong, shape)
+            .size(MinTouchTarget)
+            .focusRing(interactionSource, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .semantics { contentDescription = "Open recent capture" },
+            .semantics { contentDescription = "Open last photo" },
+        contentAlignment = Alignment.Center,
     ) {
-        UriImage(uri = uri, modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(36.dp)
+                .clip(shape)
+                .border(1.dp, colors.lineStrong, shape),
+        ) {
+            UriImage(uri = uri, modifier = Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -356,19 +396,16 @@ private fun CameraPreview(
                 val gestureDetector = GestureDetector(
                     context,
                     object : GestureDetector.SimpleOnGestureListener() {
-                        override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                        // No double-tap gesture here, so focus fires on finger-up instead of waiting out the
+                        // 300ms double-tap window.
+                        override fun onSingleTapUp(e: MotionEvent): Boolean {
                             if (pinchActive) return false
                             viewModel.controller.focusAndMeter(e.x, e.y, this@apply)
                             onFocusTap(Offset(e.x, e.y))
                             return true
                         }
 
-                        override fun onDoubleTap(e: MotionEvent): Boolean {
-                            viewModel.toggleQuickZoom()
-                            return true
-                        }
-
-                        // One-handed vertical drag on the viewfinder adjusts linear zoom smoothly.
+                        // One-handed vertical drag zooms in octaves: 120dp of drag doubles (or halves) the zoom.
                         override fun onScroll(
                             e1: MotionEvent?,
                             e2: MotionEvent,
@@ -377,9 +414,8 @@ private fun CameraPreview(
                         ): Boolean {
                             if (pinchActive || e2.pointerCount > 1) return false
                             if (abs(distanceY) <= abs(distanceX)) return false
-                            val viewHeight = height.coerceAtLeast(1).toFloat()
-                            val delta = distanceY / (viewHeight * 0.65f)
-                            viewModel.controller.adjustZoomByLinearDelta(delta)
+                            val dpPerOctave = 120f * resources.displayMetrics.density
+                            viewModel.controller.adjustZoomByOctaves(distanceY / dpPerOctave)
                             return true
                         }
                     },
@@ -418,77 +454,112 @@ private fun FocusReticle(point: Offset) {
     )
 }
 
+// Dark enough under the labels to keep 7:1 even over white paper and whiteboards.
+private val ZoomBarFill = Color(0xBF131518)
+private val ZoomLabel = Color(0xFFF0EFEA)
+
 /**
- * Simple translucent zoom pills (0.5x, 1x, 2x, 5x) floating over the viewfinder.
- * Displays the live ratio on the nearest chip during pinch/drag gestures.
+ * Zoom presets (0.5x, 1x, 2x, 5x) floating over the viewfinder. Each chip always shows the ratio it goes to;
+ * between presets the chip below the live ratio stays lit and a readout above the bar shows the exact value.
  */
 @Composable
-private fun TransparentZoomBar(
+private fun ZoomBar(
     zoom: CameraZoomState,
     onSelectRatio: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = PorcelainTheme.colors
     val presets = remember(zoom.minZoomRatio, zoom.maxZoomRatio) {
         buildZoomPresets(zoom.minZoomRatio, zoom.maxZoomRatio)
     }
-    val activePreset = presets.minByOrNull { abs(it - zoom.zoomRatio) }
+    val activePreset = presets.lastOrNull { it <= zoom.zoomRatio + 0.05f } ?: presets.first()
+    val atPreset = presets.any { abs(it - zoom.zoomRatio) < 0.05f }
     val barShape = RoundedCornerShape(DesignRadii.Panel)
 
-    Row(
-        modifier = modifier
-            .clip(barShape)
-            .background(Color(0x66131518), barShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (preset in presets) {
-            val isActive = activePreset == preset
-            val label = if (isActive) formatZoomRatio(zoom.zoomRatio) else formatZoomRatio(preset)
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val scale by animateFloatAsState(
-                targetValue = if (isPressed) DesignMotion.ScaleCompact else 1f,
-                animationSpec = tween(DesignMotion.ControlMs, easing = ControlEasing),
-                label = "zoomChipScale",
-            )
-            val chipFill by animateColorAsState(
-                targetValue = when {
-                    isActive -> colors.cta.copy(alpha = 0.88f)
-                    isPressed -> Color(0x40FFFFFF)
-                    else -> Color.Transparent
-                },
-                animationSpec = tween(DesignMotion.ControlMs, easing = ControlEasing),
-                label = "zoomChipFill",
-            )
-            val chipShape = RoundedCornerShape(DesignRadii.Control)
-
-            Box(
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedVisibility(visible = !atPreset, enter = fadeIn(controlSpec()), exit = fadeOut(controlSpec())) {
+            Text(
+                text = formatZoomRatio(zoom.zoomRatio),
+                color = ZoomLabel,
+                style = DesignType.Mono,
                 modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .widthIn(min = 42.dp)
-                    .height(28.dp)
-                    .clip(chipShape)
-                    .background(chipFill, chipShape)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = { onSelectRatio(preset) },
-                    )
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    color = if (isActive) colors.onCta else Color(0xDCF0EFEA),
-                    style = DesignType.Mono,
+                    .padding(bottom = 4.dp)
+                    .clip(barShape)
+                    .background(ZoomBarFill, barShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(barShape)
+                .background(ZoomBarFill, barShape)
+                .padding(horizontal = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (preset in presets) {
+                ZoomChip(
+                    label = formatZoomRatio(preset),
+                    active = activePreset == preset,
+                    onClick = { onSelectRatio(preset) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ZoomChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val colors = PorcelainTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) DesignMotion.ScaleCompact else 1f,
+        animationSpec = controlSpec(),
+        label = "zoomChipScale",
+    )
+    val chipFill by animateColorAsState(
+        targetValue = when {
+            active -> colors.cta
+            isPressed -> Color(0x40FFFFFF)
+            else -> Color.Transparent
+        },
+        animationSpec = controlSpec(),
+        label = "zoomChipFill",
+    )
+    val chipShape = RoundedCornerShape(DesignRadii.Control)
+
+    // 48dp touch target; the visible chip is a fixed-width 28dp pill so the bar never shifts.
+    Box(
+        modifier = Modifier
+            .size(width = 50.dp, height = MinTouchTarget)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = "Zoom $label"
+                selected = active
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(width = 46.dp, height = 28.dp)
+                .clip(chipShape)
+                .background(chipFill, chipShape)
+                .focusRing(interactionSource, chipShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                color = if (active) colors.onCta else ZoomLabel,
+                style = DesignType.Mono,
+            )
         }
     }
 }
@@ -529,8 +600,9 @@ private fun BottomControlDeck(
         val flashOn = flashMode == ImageCapture.FLASH_MODE_ON
         TactileIconButton(
             iconRes = if (flashOn) R.drawable.ic_flash_on else R.drawable.ic_flash_off,
-            contentDescription = if (flashOn) "Flash on" else "Flash off",
+            contentDescription = "Flash",
             active = flashOn,
+            toggled = flashOn,
             onClick = onFlash,
             size = 48.dp,
             iconSize = 26.dp,
@@ -543,7 +615,7 @@ private fun BottomControlDeck(
 
         TactileIconButton(
             iconRes = R.drawable.ic_flip_camera,
-            contentDescription = "Flip camera",
+            contentDescription = "Switch camera",
             onClick = onFlip,
             size = 48.dp,
             iconSize = 26.dp,
@@ -552,7 +624,11 @@ private fun BottomControlDeck(
 }
 
 @Composable
-private fun PermissionScreen(onRequest: () -> Unit) {
+private fun PermissionScreen(
+    permanentlyDenied: Boolean,
+    onRequest: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val colors = PorcelainTheme.colors
     Column(
         modifier = Modifier
@@ -560,10 +636,12 @@ private fun PermissionScreen(onRequest: () -> Unit) {
             .porcelainSurface(colors.bg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 28.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.weight(1f))
         Image(
             painter = painterResource(R.drawable.ic_launcher),
             contentDescription = null,
@@ -573,24 +651,40 @@ private fun PermissionScreen(onRequest: () -> Unit) {
         )
         Spacer(Modifier.height(18.dp))
         Text(
-            text = "Camera access required",
+            text = "pastecam needs the camera",
             color = colors.ink,
             style = DesignType.Title,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (permanentlyDenied) {
+                "Camera access is turned off. Turn it on in Settings, under Permissions, then come back."
+            } else {
+                "Photos go straight to your clipboard and stay in private app storage. " +
+                    "Nothing reaches your gallery unless you tap Save."
+            },
+            color = colors.ink2,
+            style = DesignType.Body,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
         )
         Spacer(Modifier.height(20.dp))
         TactileButton(
-            text = "Allow camera",
+            text = if (permanentlyDenied) "Open settings" else "Allow camera",
             variant = TactileButtonVariant.Primary,
-            onClick = onRequest,
-            modifier = Modifier.fillMaxWidth(),
+            onClick = if (permanentlyDenied) onOpenSettings else onRequest,
+            modifier = Modifier.widthIn(min = 200.dp),
         )
+        Spacer(Modifier.weight(1f))
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CaptureSheet(
     uri: Uri,
+    toast: @Composable () -> Unit,
     onCopy: () -> Unit,
     onDraw: () -> Unit,
     onSave: () -> Unit,
@@ -599,8 +693,18 @@ private fun CaptureSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = PorcelainTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // Slide the sheet away first, then act, so leaving it is always animated.
+    fun hideThen(action: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
+    }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val previewHeight = (screenHeight * 0.45f).coerceIn(160.dp, 340.dp)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = colors.bg,
         contentColor = colors.ink,
         shape = RoundedCornerShape(topStart = DesignRadii.Window, topEnd = DesignRadii.Window),
@@ -618,120 +722,84 @@ private fun CaptureSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             val previewShape = RoundedCornerShape(DesignRadii.Panel)
-            UriImage(
-                uri = uri,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(290.dp)
-                    .clip(previewShape)
-                    .border(1.dp, colors.line, previewShape)
-                    .clickable(onClick = onDraw),
-            )
+            Box(contentAlignment = Alignment.BottomCenter) {
+                // The whole photo, letterboxed, so you see exactly what will paste.
+                UriImage(
+                    uri = uri,
+                    fit = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(previewHeight)
+                        .clip(previewShape)
+                        .background(Color(0xFF0E1013), previewShape)
+                        .border(1.dp, colors.line, previewShape)
+                        .clickable(onClickLabel = "Draw on photo", onClick = { hideThen(onDraw) }),
+                )
+                Box(Modifier.padding(10.dp)) { toast() }
+            }
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(thickness = 1.dp, color = colors.line)
-            Spacer(Modifier.height(12.dp))
-            Row(
+            Spacer(Modifier.height(8.dp))
+            // One row normally; wraps to two when large text makes the labels wider than the sheet.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 TactileIconButton(
                     iconRes = R.drawable.ic_copy,
-                    contentDescription = "Copy",
-                    active = true,
+                    contentDescription = "Copy again",
+                    label = "Copy",
                     onClick = onCopy,
-                    size = 46.dp,
-                    iconSize = 24.dp,
                     modifier = Modifier.weight(1f),
                 )
                 TactileIconButton(
                     iconRes = R.drawable.ic_draw,
-                    contentDescription = "Doodle",
-                    onClick = onDraw,
-                    size = 46.dp,
-                    iconSize = 24.dp,
+                    contentDescription = "Draw on photo",
+                    label = "Draw",
+                    onClick = { hideThen(onDraw) },
                     modifier = Modifier.weight(1f),
                 )
                 TactileIconButton(
                     iconRes = R.drawable.ic_export,
-                    contentDescription = "Save",
+                    contentDescription = "Save to gallery",
+                    label = "Save",
                     onClick = onSave,
-                    size = 46.dp,
-                    iconSize = 24.dp,
                     modifier = Modifier.weight(1f),
                 )
                 TactileIconButton(
                     iconRes = R.drawable.ic_share,
                     contentDescription = "Share",
+                    label = "Share",
                     onClick = onShare,
-                    size = 46.dp,
-                    iconSize = 24.dp,
                     modifier = Modifier.weight(1f),
                 )
                 TactileIconButton(
                     iconRes = R.drawable.ic_delete,
                     contentDescription = "Delete",
+                    label = "Delete",
                     destructive = true,
-                    onClick = {
-                        onDelete()
-                        onDismiss()
-                    },
-                    size = 46.dp,
-                    iconSize = 24.dp,
+                    onClick = { hideThen(onDelete) },
                     modifier = Modifier.weight(1f),
                 )
             }
-            Spacer(Modifier.height(14.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EmptyRecentSheet(onDismiss: () -> Unit) {
-    val colors = PorcelainTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = colors.bg,
-        contentColor = colors.ink,
-        shape = RoundedCornerShape(topStart = DesignRadii.Window, topEnd = DesignRadii.Window),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(colors.lineStrong),
-            )
-        },
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "No recent capture",
-                color = colors.ink2,
-                style = DesignType.Body,
-            )
+            Spacer(Modifier.height(10.dp))
         }
     }
 }
 
 @Composable
-private fun UriImage(uri: Uri, modifier: Modifier = Modifier) {
+private fun UriImage(uri: Uri, modifier: Modifier = Modifier, fit: Boolean = false) {
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            ImageView(context).apply {
+                scaleType = if (fit) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+            }
         },
         update = { it.setImageURI(uri) },
     )
