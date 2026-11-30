@@ -40,14 +40,6 @@ data class PorcelainColors(
     val onCta: Color,
     val neg: Color,
     val signal: Color,
-    val surfaceRim: Color,
-    val pressBevelTopLeft: Color,
-    val pressBevelBottomRight: Color,
-    val pressCtaBevelTopLeft: Color,
-    val pressCtaBevelBottomRight: Color,
-    val printInkStopStart: Color,
-    val printInkStopMid: Color,
-    val printInkStopEnd: Color,
 )
 
 val PorcelainLightColors = PorcelainColors(
@@ -66,23 +58,16 @@ val PorcelainLightColors = PorcelainColors(
     onCta = Color(0xFFFCFBF9),
     neg = Color(0xFFB8423A),
     signal = Color(0xFF87502F),
-    surfaceRim = Color(0xCCFFFFFF),
-    pressBevelTopLeft = Color(0x473D2F17),
-    pressBevelBottomRight = Color(0xD4FFFFFF),
-    pressCtaBevelTopLeft = Color(0x6B3E1A08),
-    pressCtaBevelBottomRight = Color(0x5CFFE0C6),
-    printInkStopStart = Color(0xFFD49B4B),
-    printInkStopMid = Color(0xFFB86532),
-    printInkStopEnd = Color(0xFF8C4420),
 )
 
 val PorcelainDarkColors = PorcelainColors(
     isDark = true,
-    bg = Color(0xFF131518),
-    sub = Color(0xFF191C20),
-    hover = Color(0xFF22262C),
-    line = Color(0xFF252930),
-    lineStrong = Color(0xFF343A44),
+    // Pitch black: OLED pixels switch fully off, and the camera image and glass carry the colour.
+    bg = Color(0xFF000000),
+    sub = Color(0xFF000000),
+    hover = Color(0xFF16171A),
+    line = Color(0xFF1C1E22),
+    lineStrong = Color(0xFF2C2F35),
     ink = Color(0xFFF0EFEA),
     ink2 = Color(0xFF9EA3AD),
     cta = Color(0xFF9A5328),
@@ -91,14 +76,6 @@ val PorcelainDarkColors = PorcelainColors(
     onCta = Color(0xFFF6F7F8),
     neg = Color(0xFFDF6B62),
     signal = Color(0xFFFFC391),
-    surfaceRim = Color(0x12FFFFFF),
-    pressBevelTopLeft = Color(0x94000000),
-    pressBevelBottomRight = Color(0x47FFFFFF),
-    pressCtaBevelTopLeft = Color(0x99180A03),
-    pressCtaBevelBottomRight = Color(0x33FFD4AE),
-    printInkStopStart = Color(0xFFD49B4B),
-    printInkStopMid = Color(0xFFB86532),
-    printInkStopEnd = Color(0xFF8C4420),
 )
 
 object DesignRadii {

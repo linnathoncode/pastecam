@@ -1,6 +1,6 @@
 package com.pastecamera.ui
 
-// Main camera screen: Porcelain chrome bars, gesture-driven viewfinder with zoom chips, capture sheet and toasts.
+// Main camera screen: 3:4 viewfinder (= the photo) with liquid glass zoom, toast and shutter deck, capture sheet.
 
 import android.Manifest
 import android.app.Activity
@@ -69,7 +69,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -92,22 +96,36 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pastecamera.R
 import com.pastecamera.camera.CameraViewModel
 import com.pastecamera.camera.CameraZoomState
-import com.pastecamera.ui.components.PorcelainToast
-import com.pastecamera.ui.components.PrintInkShutterButton
-import com.pastecamera.ui.components.RimEdge
 import com.pastecamera.ui.components.TactileButton
 import com.pastecamera.ui.components.TactileButtonVariant
 import com.pastecamera.ui.components.TactileIconButton
 import com.pastecamera.ui.components.controlSpec
 import com.pastecamera.ui.components.focusRing
 import com.pastecamera.ui.components.formatZoomRatio
-import com.pastecamera.ui.components.porcelainSurface
-import com.pastecamera.ui.components.surfaceEdge
 import com.pastecamera.ui.theme.DesignMotion
 import com.pastecamera.ui.theme.DesignRadii
 import com.pastecamera.ui.theme.DesignType
 import com.pastecamera.ui.theme.MinTouchTarget
 import com.pastecamera.ui.theme.PorcelainTheme
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.shadow
+import com.pastecamera.ui.components.CameraGlassTint
+import com.pastecamera.ui.components.GlassBackdrop
+import com.pastecamera.ui.components.GlassContent
+import com.pastecamera.ui.components.GlassToast
+import com.pastecamera.ui.components.ShutterButton
+import com.pastecamera.ui.components.entrance
+import com.pastecamera.ui.components.glassBackdropSource
+import com.pastecamera.ui.components.liquidGlass
+import com.pastecamera.ui.components.onGlass
+import com.pastecamera.ui.components.pressSpring
+import com.pastecamera.ui.components.rememberGlassBackdrop
+import com.pastecamera.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -171,64 +189,93 @@ fun CameraScreen(viewModel: CameraViewModel) {
 
     val lastCapture = state.lastCapture
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .porcelainSurface(colors.bg),
-        ) {
+    val backdrop = rememberGlassBackdrop()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.bg),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TopChromeBar(
                 lastCapture = lastCapture,
                 onOpenRecent = viewModel::openPreview,
             )
 
-            // Live viewfinder with pinch-to-zoom, one-handed vertical drag zoom and tap-to-focus.
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(Color(0xFF0E1013)),
-            ) {
-                CameraPreview(
-                    viewModel = viewModel,
-                    onFocusTap = { point ->
-                        focusPoint = point
-                        focusTick += 1
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // The viewfinder is the photo's own 3:4 frame (both camera streams are 4:3), so what you see is
+                // exactly what gets copied. The deck below always keeps room for the shutter.
+                val frameHeight = minOf(maxWidth * 4f / 3f, maxHeight - DeckMinHeight)
+                val frameWidth = frameHeight * 3f / 4f
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize()) {
+                    // Live viewfinder with pinch-to-zoom, one-handed vertical drag zoom and tap-to-focus.
+                    Box(
+                        modifier = Modifier
+                            .size(frameWidth, frameHeight)
+                            .clipToBounds()
+                            .background(Color.Black),
+                    ) {
+                        CameraPreview(
+                            viewModel = viewModel,
+                            onFocusTap = { point ->
+                                focusPoint = point
+                                focusTick += 1
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .glassBackdropSource(backdrop),
+                        )
 
-                focusPoint?.let { point ->
-                    FocusReticle(point = point)
-                }
+                        CaptureFlash(isCapturing = state.isCapturing)
 
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // While the sheet is up, its own copy of the toast shows above the scrim instead.
-                    PorcelainToast(
-                        message = if (state.showPreview) null else state.toast,
-                        onAction = viewModel::onToastAction,
-                        onDismiss = viewModel::dismissToast,
-                    )
-                    if (zoom.maxZoomRatio > zoom.minZoomRatio + 0.05f) {
-                        ZoomBar(zoom = zoom, onSelectRatio = viewModel::setZoomRatio)
+                        focusPoint?.let { point ->
+                            FocusReticle(point = point)
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // While the sheet is up, its own copy of the toast shows above the scrim instead.
+                            GlassToast(
+                                message = if (state.showPreview) null else state.toast,
+                                onAction = viewModel::onToastAction,
+                                onDismiss = viewModel::dismissToast,
+                                backdrop = backdrop,
+                            )
+                            if (zoom.maxZoomRatio > zoom.minZoomRatio + 0.05f) {
+                                ZoomBar(
+                                    zoom = zoom,
+                                    onSelectRatio = viewModel::setZoomRatio,
+                                    backdrop = backdrop,
+                                    modifier = Modifier.entrance(delayMs = 120),
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BottomControlDeck(
+                            flashMode = state.flashMode,
+                            isCapturing = state.isCapturing,
+                            onFlash = viewModel::cycleFlash,
+                            onFlip = viewModel::flipCamera,
+                            onCapture = viewModel::capture,
+                            modifier = Modifier.entrance(delayMs = 60),
+                        )
                     }
                 }
             }
-
-            BottomControlDeck(
-                flashMode = state.flashMode,
-                isCapturing = state.isCapturing,
-                onFlash = viewModel::cycleFlash,
-                onFlip = viewModel::flipCamera,
-                onCapture = viewModel::capture,
-            )
         }
 
         if (state.showDoodle && lastCapture != null) {
@@ -244,7 +291,7 @@ fun CameraScreen(viewModel: CameraViewModel) {
         CaptureSheet(
             uri = lastCapture,
             toast = {
-                PorcelainToast(
+                GlassToast(
                     message = state.toast,
                     onAction = viewModel::onToastAction,
                     onDismiss = viewModel::dismissToast,
@@ -278,8 +325,6 @@ private fun TopChromeBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .porcelainSurface(colors.sub)
-            .surfaceEdge(RimEdge.Bottom)
             .statusBarsPadding()
             .heightIn(min = 56.dp)
             .padding(start = 16.dp, end = 8.dp),
@@ -317,12 +362,21 @@ private fun LatestCaptureControl(
     val colors = PorcelainTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val pressScale by animateFloatAsState(
         targetValue = if (isPressed) DesignMotion.ScaleCompact else 1f,
-        animationSpec = controlSpec(),
+        animationSpec = pressSpring(bouncy = true),
         label = "thumbPreviewScale",
     )
-    val shape = RoundedCornerShape(DesignRadii.Control)
+    // Each new photo pops in from small with a bouncy spring.
+    val reduced = LocalReducedMotion.current
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(uri) {
+        if (reduced) return@LaunchedEffect
+        pop.snapTo(0.4f)
+        pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow))
+    }
+    val scale = pressScale * pop.value
+    val shape = CircleShape
 
     // 48dp touch target around a 36dp thumbnail.
     Box(
@@ -346,7 +400,7 @@ private fun LatestCaptureControl(
                 }
                 .size(36.dp)
                 .clip(shape)
-                .border(1.dp, colors.lineStrong, shape),
+                .border(1.5.dp, colors.ink.copy(alpha = 0.7f), shape),
         ) {
             UriImage(uri = uri, modifier = Modifier.fillMaxSize())
         }
@@ -371,6 +425,10 @@ private fun CameraPreview(
                 scaleType = PreviewView.ScaleType.FILL_CENTER
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                 viewModel.controller.bind(lifecycleOwner, this)
+                // Startup isn't done until the camera shows a frame; this marks it for startup metrics.
+                previewStreamState.observe(lifecycleOwner) { streamState ->
+                    if (streamState == PreviewView.StreamState.STREAMING) context.findActivity()?.reportFullyDrawn()
+                }
 
                 var pinchActive = false
 
@@ -454,18 +512,26 @@ private fun FocusReticle(point: Offset) {
     )
 }
 
-// Dark enough under the labels to keep 7:1 even over white paper and whiteboards.
-private val ZoomBarFill = Color(0xBF131518)
-private val ZoomLabel = Color(0xFFF0EFEA)
+private val ZoomChipWidth = 46.dp
+private val ZoomChipHeight = 28.dp
+private val ZoomChipMargin = 2.dp
+private val ZoomBarGap = 4.dp
+private val ZoomBarHeight = ZoomChipHeight + ZoomBarGap * 2
+private val ZoomLensFill = Color(0xEDFFF1E4)
+private val ZoomLensInk = Color(0xFF3A1D0C)
+
+/** Room the deck below the viewfinder always keeps, so the shutter never gets squeezed off screen. */
+private val DeckMinHeight = 128.dp
 
 /**
- * Zoom presets (0.5x, 1x, 2x, 5x) floating over the viewfinder. Each chip always shows the ratio it goes to;
- * between presets the chip below the live ratio stays lit and a readout above the bar shows the exact value.
+ * Zoom presets (1x, 2x, 3x) on a glass pill floating over the viewfinder. A light lens slides to the active
+ * stop; between presets the stop below the live ratio stays lit and a small glass readout shows the exact value.
  */
 @Composable
 private fun ZoomBar(
     zoom: CameraZoomState,
     onSelectRatio: (Float) -> Unit,
+    backdrop: GlassBackdrop,
     modifier: Modifier = Modifier,
 ) {
     val presets = remember(zoom.minZoomRatio, zoom.maxZoomRatio) {
@@ -473,34 +539,51 @@ private fun ZoomBar(
     }
     val activePreset = presets.lastOrNull { it <= zoom.zoomRatio + 0.05f } ?: presets.first()
     val atPreset = presets.any { abs(it - zoom.zoomRatio) < 0.05f }
-    val barShape = RoundedCornerShape(DesignRadii.Panel)
+    val slot = ZoomChipWidth + ZoomChipMargin * 2
+    val lensX by animateDpAsState(
+        targetValue = ZoomBarGap + slot * presets.indexOf(activePreset),
+        animationSpec = pressSpring(bouncy = true),
+        label = "zoomLens",
+    )
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         AnimatedVisibility(visible = !atPreset, enter = fadeIn(controlSpec()), exit = fadeOut(controlSpec())) {
             Text(
                 text = formatZoomRatio(zoom.zoomRatio),
-                color = ZoomLabel,
-                style = DesignType.Mono,
+                style = DesignType.Mono.onGlass(),
                 modifier = Modifier
                     .padding(bottom = 4.dp)
-                    .clip(barShape)
-                    .background(ZoomBarFill, barShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .liquidGlass(cornerRadius = 12.dp, tint = CameraGlassTint, backdrop = backdrop, bezel = 6.dp, refraction = 4.dp)
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
             )
         }
-        Row(
-            modifier = Modifier
-                .clip(barShape)
-                .background(ZoomBarFill, barShape)
-                .padding(horizontal = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (preset in presets) {
-                ZoomChip(
-                    label = formatZoomRatio(preset),
-                    active = activePreset == preset,
-                    onClick = { onSelectRatio(preset) },
-                )
+        Box {
+            // Glass only behind the visible 36dp band; the chips keep full 48dp touch targets.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(vertical = (MinTouchTarget - ZoomBarHeight) / 2)
+                    .liquidGlass(cornerRadius = ZoomBarHeight / 2, tint = CameraGlassTint, backdrop = backdrop, bezel = 16.dp, refraction = 13.dp),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = lensX)
+                    .size(ZoomChipWidth, ZoomChipHeight)
+                    .shadow(3.dp, CircleShape)
+                    .background(ZoomLensFill, CircleShape),
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = ZoomBarGap - ZoomChipMargin),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (preset in presets) {
+                    ZoomChip(
+                        label = formatZoomRatio(preset),
+                        active = activePreset == preset,
+                        onClick = { onSelectRatio(preset) },
+                    )
+                }
             }
         }
     }
@@ -508,29 +591,27 @@ private fun ZoomBar(
 
 @Composable
 private fun ZoomChip(label: String, active: Boolean, onClick: () -> Unit) {
-    val colors = PorcelainTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) DesignMotion.ScaleCompact else 1f,
-        animationSpec = controlSpec(),
+        animationSpec = pressSpring(bouncy = true),
         label = "zoomChipScale",
     )
-    val chipFill by animateColorAsState(
-        targetValue = when {
-            active -> colors.cta
-            isPressed -> Color(0x40FFFFFF)
-            else -> Color.Transparent
-        },
+    val labelColor by animateColorAsState(
+        targetValue = if (active) ZoomLensInk else GlassContent,
         animationSpec = controlSpec(),
-        label = "zoomChipFill",
+        label = "zoomChipLabel",
     )
-    val chipShape = RoundedCornerShape(DesignRadii.Control)
 
-    // 48dp touch target; the visible chip is a fixed-width 28dp pill so the bar never shifts.
     Box(
         modifier = Modifier
-            .size(width = 50.dp, height = MinTouchTarget)
+            .size(width = ZoomChipWidth + ZoomChipMargin * 2, height = MinTouchTarget)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .focusRing(interactionSource, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -543,24 +624,11 @@ private fun ZoomChip(label: String, active: Boolean, onClick: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .size(width = 46.dp, height = 28.dp)
-                .clip(chipShape)
-                .background(chipFill, chipShape)
-                .focusRing(interactionSource, chipShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                color = if (active) colors.onCta else ZoomLabel,
-                style = DesignType.Mono,
-            )
-        }
+        // The lit stop sits on the light lens, so it drops the glass text shadow.
+        Text(
+            text = label,
+            style = (if (active) DesignType.Mono else DesignType.Mono.onGlass()).copy(color = labelColor),
+        )
     }
 }
 
@@ -568,12 +636,9 @@ private fun buildZoomPresets(minRatio: Float, maxRatio: Float): List<Float> {
     val result = mutableListOf<Float>()
     if (minRatio <= 0.75f) result += (minRatio * 10f).roundToInt() / 10f
     result += 1f.coerceIn(minRatio, maxRatio)
+    // Same stops stock camera apps show (1x, 2x, 3x). Pinch and drag still reach the full range.
     if (maxRatio >= 2f) result += 2f
-    if (maxRatio >= 5f) {
-        result += 5f
-    } else if (maxRatio >= 3f) {
-        result += 3f
-    }
+    if (maxRatio >= 3f) result += 3f
     return result.distinct()
 }
 
@@ -584,16 +649,24 @@ private fun BottomControlDeck(
     onFlash: () -> Unit,
     onFlip: () -> Unit,
     onCapture: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = PorcelainTheme.colors
+    val glyph = if (colors.isDark) GlassContent else colors.ink
+    val shape = RoundedCornerShape(44.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .padding(horizontal = 20.dp)
             .fillMaxWidth()
-            .porcelainSurface(colors.sub)
-            .surfaceEdge(RimEdge.Top)
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 18.dp),
+            .height(88.dp)
+            .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f))
+            .liquidGlass(
+                cornerRadius = 44.dp,
+                tint = if (colors.isDark) Color(0x17FFFFFF) else Color(0xA6FFFFFF),
+                rimLight = if (colors.isDark) 0.45f else 0.9f,
+            )
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -604,11 +677,12 @@ private fun BottomControlDeck(
             active = flashOn,
             toggled = flashOn,
             onClick = onFlash,
-            size = 48.dp,
-            iconSize = 26.dp,
+            size = 52.dp,
+            iconSize = 24.dp,
+            glyphTint = glyph,
         )
 
-        PrintInkShutterButton(
+        ShutterButton(
             isCapturing = isCapturing,
             onClick = onCapture,
         )
@@ -617,10 +691,29 @@ private fun BottomControlDeck(
             iconRes = R.drawable.ic_flip_camera,
             contentDescription = "Switch camera",
             onClick = onFlip,
-            size = 48.dp,
-            iconSize = 26.dp,
+            size = 52.dp,
+            iconSize = 24.dp,
+            glyphTint = glyph,
         )
     }
+}
+
+/** A quick dip to dark over the viewfinder when the shutter fires, like a real shutter blinking. */
+@Composable
+private fun CaptureFlash(isCapturing: Boolean) {
+    val reduced = LocalReducedMotion.current
+    val dim = remember { Animatable(0f) }
+    LaunchedEffect(isCapturing) {
+        if (isCapturing && !reduced) {
+            dim.snapTo(0.6f)
+            dim.animateTo(0f, tween(durationMillis = 280))
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { if (dim.value > 0f) drawRect(Color.Black, alpha = dim.value) },
+    )
 }
 
 @Composable
@@ -633,7 +726,7 @@ private fun PermissionScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .porcelainSurface(colors.bg)
+            .background(colors.bg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
@@ -736,7 +829,7 @@ private fun CaptureSheet(
                         .fillMaxWidth()
                         .height(previewHeight)
                         .clip(previewShape)
-                        .background(Color(0xFF0E1013), previewShape)
+                        .background(Color.Black, previewShape)
                         .border(1.dp, colors.line, previewShape)
                         .clickable(onClickLabel = "Draw on photo", onClick = { hideThen(onDraw) }),
                 )

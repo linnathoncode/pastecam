@@ -56,17 +56,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pastecamera.R
 import com.pastecamera.storage.DoodleRenderer
 import com.pastecamera.storage.DoodleStroke
-import com.pastecamera.ui.components.RimEdge
 import com.pastecamera.ui.components.TactileButton
 import com.pastecamera.ui.components.TactileButtonVariant
 import com.pastecamera.ui.components.focusRing
 import com.pastecamera.ui.components.TactileIconButton
-import com.pastecamera.ui.components.porcelainSurface
-import com.pastecamera.ui.components.surfaceEdge
 import com.pastecamera.ui.theme.DesignRadii
 import com.pastecamera.ui.theme.DesignType
 import com.pastecamera.ui.theme.MinTouchTarget
@@ -129,20 +127,45 @@ fun DoodleScreen(
             onDismissRequest = { confirmDiscard = false },
             containerColor = colors.bg,
             shape = RoundedCornerShape(DesignRadii.Window),
-            title = { Text("Discard your drawing?", style = DesignType.Section, color = colors.ink) },
-            text = { Text("The photo stays as it was.", style = DesignType.Body, color = colors.ink2) },
-            confirmButton = {
-                TactileButton(
-                    text = "Discard",
-                    variant = TactileButtonVariant.Destructive,
-                    onClick = {
-                        confirmDiscard = false
-                        onDismiss()
-                    },
+            title = {
+                Text(
+                    "Discard your drawing?",
+                    style = DesignType.Section,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
-            dismissButton = {
-                TactileButton(text = "Keep drawing", onClick = { confirmDiscard = false })
+            text = {
+                Text(
+                    "The photo stays as it was.",
+                    style = DesignType.Body,
+                    color = colors.ink2,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            // Both buttons in one equal-width row; AlertDialog's own slots right-align them.
+            confirmButton = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TactileButton(
+                        text = "Keep drawing",
+                        onClick = { confirmDiscard = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TactileButton(
+                        text = "Discard",
+                        variant = TactileButtonVariant.Destructive,
+                        onClick = {
+                            confirmDiscard = false
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             },
         )
     }
@@ -158,14 +181,13 @@ fun DoodleScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .porcelainSurface(colors.bg),
+            .background(colors.bg),
     ) {
-        // Top Porcelain bar: Close | Undo + Clear | Done
+        // Top bar: Close | Undo + Clear | Done
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .porcelainSurface(colors.sub)
-                .surfaceEdge(RimEdge.Bottom)
+                .background(colors.sub)
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -212,7 +234,7 @@ fun DoodleScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(Color(0xFF0E1013)),
+                .background(Color.Black),
         ) {
             val bitmap = imageBitmap
             Canvas(
@@ -341,13 +363,12 @@ fun DoodleScreen(
             }
         }
 
-        // Bottom Porcelain tool bar: Color swatches | Brush sizes. Eight 48dp targets need 384dp, so narrow
+        // Bottom tool bar: Color swatches | Brush sizes. Eight 48dp targets need 384dp, so narrow
         // phones put the brushes on a second line instead of clipping them.
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .porcelainSurface(colors.sub)
-                .surfaceEdge(RimEdge.Top)
+                .background(colors.sub)
                 .navigationBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

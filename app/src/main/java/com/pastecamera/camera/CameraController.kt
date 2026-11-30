@@ -10,6 +10,8 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -27,10 +29,20 @@ data class CameraZoomState(
     val maxZoomRatio: Float = 4f,
 )
 
+// Preview and photo share the sensor's 4:3 frame, so the 3:4 viewfinder shows exactly what gets captured.
+private val FourByThree = ResolutionSelector.Builder()
+    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+    .build()
+
 class CameraController(private val context: Context) {
     private val imageCapture = ImageCapture.Builder()
         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+        .setResolutionSelector(FourByThree)
         .build()
+
+    // Requested at construction (activity onCreate) so CameraX enumerates cameras while Compose builds the UI,
+    // instead of starting only once the PreviewView exists.
+    private val providerFuture = ProcessCameraProvider.getInstance(context)
 
     private var camera: Camera? = null
     private var lifecycleOwner: LifecycleOwner? = null
@@ -66,7 +78,6 @@ class CameraController(private val context: Context) {
     private fun bindCamera() {
         val owner = lifecycleOwner ?: return
         val view = previewView ?: return
-        val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
             val provider = providerFuture.get()
             val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
@@ -74,7 +85,7 @@ class CameraController(private val context: Context) {
                 lensFacing = CameraSelector.LENS_FACING_BACK
             }
             camera?.cameraInfo?.zoomState?.removeObserver(zoomObserver)
-            val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
+            val preview = Preview.Builder().setResolutionSelector(FourByThree).build().also { it.surfaceProvider = view.surfaceProvider }
             provider.unbindAll()
             val bound = provider.bindToLifecycle(
                 owner,

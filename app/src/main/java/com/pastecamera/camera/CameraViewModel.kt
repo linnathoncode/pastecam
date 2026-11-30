@@ -5,6 +5,7 @@ package com.pastecamera.camera
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.camera.core.ImageCapture
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -54,7 +55,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val state: StateFlow<CameraUiState> = _state.asStateFlow()
 
     init {
-        store.cleanup()
+        viewModelScope.launch(Dispatchers.IO) { store.cleanup() }
     }
 
     private fun CameraUiState.withToast(
@@ -62,6 +63,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         tone: ToastTone = ToastTone.Positive,
         action: ToastAction? = null,
     ) = copy(toast = ToastMessage(text, tone, action, id = ++toastCounter))
+
+    // Stock Android 13+ (Pixels, emulators) shows its own "Copied" overlay on every clipboard write, so a second
+    // toast would stack on it. Many OEM skins (Xiaomi HyperOS among them) drop that overlay, so they keep ours.
+    private val systemShowsCopyOverlay =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Build.MANUFACTURER.equals("Google", ignoreCase = true)
+
+    private fun CameraUiState.withCopyToast(text: String) =
+        if (systemShowsCopyOverlay) copy(toast = null) else withToast(text)
 
     fun dismissToast() {
         _state.value = _state.value.copy(toast = null)
@@ -89,7 +98,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 store.cleanup()
                 _state.value = _state.value
                     .copy(lastCapture = uri, isCapturing = false)
-                    .withToast("Copied. Paste it anywhere")
+                    .withCopyToast("Copied. Paste it anywhere")
             },
             onError = {
                 file.delete()
@@ -151,7 +160,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 // Back to the sheet the editor was opened from, showing the drawn version.
                 _state.value = _state.value
                     .copy(lastCapture = uri, showDoodle = false, showPreview = true)
-                    .withToast("Doodle copied")
+                    .withCopyToast("Doodle copied")
             } else {
                 destination.delete()
                 _state.value = _state.value
@@ -164,7 +173,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun copyAgain() {
         _state.value.lastCapture?.let {
             clipboard.copy(it)
-            _state.value = _state.value.withToast("Copied")
+            _state.value = _state.value.withCopyToast("Copied")
         }
     }
 
