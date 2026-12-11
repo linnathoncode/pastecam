@@ -11,6 +11,7 @@ Open this folder in Android Studio, allow Gradle to sync, then run the `app` con
 ## Intended usage
 
 - Capture takes a JPEG, stores it in temporary cache, and copies it to the clipboard.
+- The volume keys (and a camera key, on phones that have one) also take a photo while the viewfinder is showing. Holding a key takes one photo. On the photo sheet and the drawing screen they change the volume as usual.
 - Paste the photo into an app that accepts image clipboard data.
 - The app never writes a normal capture to your gallery.
 - Save writes the current photo to `Pictures/pastecam/`.
