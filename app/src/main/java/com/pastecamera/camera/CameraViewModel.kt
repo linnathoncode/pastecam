@@ -5,7 +5,6 @@ package com.pastecamera.camera
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.camera.core.ImageCapture
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -56,8 +55,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var lastFile: File? = null
 
     // A session is one run of the camera screen: it starts when Pastecam opens and lasts while the app stays in
-    // memory, including trips to another app to paste. Join shows this session's photos first.
-    private val sessionStartedAt = System.currentTimeMillis()
+    // memory, including trips to another app to paste. Join shows this session's photos first. Screenshots taken
+    // with the Quick Settings tile since the app was last left count as this session too.
+    private val sessionStartedAt = System.currentTimeMillis().let { now ->
+        minOf(now, store.outsideCapturesSince() ?: now)
+    }
     private var toastCounter = 0L
 
     // A deleted capture waits here until its Undo toast times out.
@@ -76,13 +78,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         action: ToastAction? = null,
     ) = copy(toast = ToastMessage(text, tone, action, id = ++toastCounter))
 
-    // Stock Android 13+ (Pixels, emulators) shows its own "Copied" overlay on every clipboard write, so a second
-    // toast would stack on it. Many OEM skins (Xiaomi HyperOS among them) drop that overlay, so they keep ours.
-    private val systemShowsCopyOverlay =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Build.MANUFACTURER.equals("Google", ignoreCase = true)
-
     private fun CameraUiState.withCopyToast(text: String) =
-        if (systemShowsCopyOverlay) copy(toast = null) else withToast(text)
+        if (ImageClipboard.systemShowsCopyOverlay) copy(toast = null) else withToast(text)
 
     fun dismissToast() {
         _state.value = _state.value.copy(toast = null)
@@ -119,6 +116,26 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     .withToast("Couldn't take the photo", ToastTone.Negative, ToastAction.Retry)
             },
         )
+    }
+
+    /**
+     * Picks up a screenshot taken with the Quick Settings tile while the app was away, so it shows as the latest
+     * photo, ready to open, draw on or join. It is already on the clipboard, so nothing is copied here.
+     */
+    fun onAppVisible() {
+        viewModelScope.launch {
+            val since = withContext(Dispatchers.IO) { store.outsideCapturesSince() } ?: return@launch
+            val current = withContext(Dispatchers.IO) { store.currentCapture() } ?: return@launch
+            if (current.lastModified() < since || current == lastFile) return@launch
+            if (current.name == pendingDelete?.first?.name) return@launch
+            lastFile = current
+            _state.value = _state.value.copy(lastCapture = store.contentUri(current))
+        }
+    }
+
+    /** The app went out of view: from here on, tile screenshots are new outside captures. */
+    fun onAppHidden() {
+        store.clearOutsideCaptures()
     }
 
     fun cycleFlash() {

@@ -27,6 +27,30 @@ class TemporaryImageStore(private val context: Context) {
         }
     }
 
+    /** The capture the app treats as current, if its file is still there. */
+    fun currentCapture(): File? =
+        preferences.getString(CURRENT_CAPTURE, null)
+            ?.let { File(capturesDirectory, it) }
+            ?.takeIf { it.isFile && it.length() > 0 }
+
+    /**
+     * Notes that a capture was taken from outside the app (the screenshot tile), from [takenAt] on. The earliest
+     * such time is kept until the app is next left, so the app can treat those captures as part of this session.
+     */
+    fun markOutsideCapture(takenAt: Long) {
+        if (!preferences.contains(OUTSIDE_CAPTURES_SINCE)) {
+            preferences.edit().putLong(OUTSIDE_CAPTURES_SINCE, takenAt).apply()
+        }
+    }
+
+    /** When the first capture taken from outside the app since it was last left started, or null if none. */
+    fun outsideCapturesSince(): Long? =
+        if (preferences.contains(OUTSIDE_CAPTURES_SINCE)) preferences.getLong(OUTSIDE_CAPTURES_SINCE, 0L) else null
+
+    fun clearOutsideCaptures() {
+        preferences.edit().remove(OUTSIDE_CAPTURES_SINCE).apply()
+    }
+
     /** Captures still in the cache, newest first: the photos Join can choose from. */
     fun recentCaptures(): List<File> =
         capturesDirectory.listFiles()
@@ -47,6 +71,7 @@ class TemporaryImageStore(private val context: Context) {
 
     companion object {
         private const val CURRENT_CAPTURE = "current_capture"
+        private const val OUTSIDE_CAPTURES_SINCE = "outside_captures_since"
         private const val MAX_CAPTURES = 20
         private const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1000L
     }
