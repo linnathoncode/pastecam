@@ -27,6 +27,13 @@ class TemporaryImageStore(private val context: Context) {
         }
     }
 
+    /** Captures still in the cache, newest first: the photos Join can choose from. */
+    fun recentCaptures(): List<File> =
+        capturesDirectory.listFiles()
+            ?.filter { it.isFile && it.length() > 0 }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+
     fun cleanup() {
         val currentName = preferences.getString(CURRENT_CAPTURE, null)
         val files = capturesDirectory.listFiles()?.sortedByDescending { it.lastModified() } ?: return

@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
     private fun isViewfinderShowing(): Boolean {
         val state = viewModel.state.value
-        return !state.showPreview && !state.showDoodle &&
+        return !state.showPreview && !state.showDoodle && !state.showJoin &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     }
 

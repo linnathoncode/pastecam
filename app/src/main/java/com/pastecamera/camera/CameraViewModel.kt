@@ -13,6 +13,8 @@ import com.pastecamera.clipboard.ImageClipboard
 import com.pastecamera.storage.DoodleRenderer
 import com.pastecamera.storage.DoodleStroke
 import com.pastecamera.storage.ImageSaver
+import com.pastecamera.storage.JoinLayout
+import com.pastecamera.storage.JoinRenderer
 import com.pastecamera.storage.TemporaryImageStore
 import com.pastecamera.ui.components.ToastAction
 import com.pastecamera.ui.components.ToastMessage
@@ -36,6 +38,12 @@ data class CameraUiState(
     val toast: ToastMessage? = null,
     val showPreview: Boolean = false,
     val showDoodle: Boolean = false,
+    val showJoin: Boolean = false,
+    // Photos the Join screen shows first: this session's, newest first.
+    val joinCandidates: List<Uri> = emptyList(),
+    // Earlier photos still in the cache, behind Join's Load older button.
+    val joinOlder: List<Uri> = emptyList(),
+    val isJoining: Boolean = false,
 )
 
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
@@ -46,6 +54,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val zoomState: StateFlow<CameraZoomState> = controller.zoomState
 
     private var lastFile: File? = null
+
+    // A session is one run of the camera screen: it starts when Pastecam opens and lasts while the app stays in
+    // memory, including trips to another app to paste. Join shows this session's photos first.
+    private val sessionStartedAt = System.currentTimeMillis()
     private var toastCounter = 0L
 
     // A deleted capture waits here until its Undo toast times out.
@@ -170,6 +182,70 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openJoin() {
+        val current = _state.value.lastCapture ?: return
+        val pendingName = pendingDelete?.first?.name
+        viewModelScope.launch {
+            val (thisSession, older) = withContext(Dispatchers.IO) {
+                store.recentCaptures()
+                    .filter { it.name != pendingName }
+                    .partition { it.lastModified() >= sessionStartedAt }
+                    .let { (now, before) -> now.map(store::contentUri) to before.map(store::contentUri) }
+            }
+            // The photo the sheet was showing always leads the list, even if it's from an earlier session.
+            _state.value = _state.value.copy(
+                showPreview = false,
+                showJoin = true,
+                joinCandidates = listOf(current) + thisSession.filter { it != current },
+                joinOlder = older.filter { it != current },
+            )
+        }
+    }
+
+    fun closeJoin() {
+        _state.value = _state.value.copy(showJoin = false, joinCandidates = emptyList(), joinOlder = emptyList())
+    }
+
+    fun applyJoin(sources: List<Uri>, layout: JoinLayout) {
+        if (sources.size < 2 || _state.value.isJoining) return
+        val destination = store.createCaptureFile()
+        _state.value = _state.value.copy(isJoining = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                JoinRenderer.renderToFile(getApplication(), sources, layout, destination)
+            }
+            if (result.isSuccess) {
+                val uri = store.contentUri(destination)
+                clipboard.copy(uri)
+                lastFile = destination
+                store.rememberCurrent(destination)
+                store.cleanup()
+                // Back to the sheet, showing the joined photo, which is now on the clipboard.
+                _state.value = _state.value
+                    .copy(
+                        lastCapture = uri,
+                        showJoin = false,
+                        joinCandidates = emptyList(),
+                        joinOlder = emptyList(),
+                        isJoining = false,
+                        showPreview = true,
+                    )
+                    .withCopyToast("Joined ${sources.size} photos and copied")
+            } else {
+                destination.delete()
+                _state.value = _state.value
+                    .copy(
+                        isJoining = false,
+                        showJoin = false,
+                        joinCandidates = emptyList(),
+                        joinOlder = emptyList(),
+                        showPreview = true,
+                    )
+                    .withToast("Couldn't join the photos", ToastTone.Negative)
+            }
+        }
+    }
+
     fun copyAgain() {
         _state.value.lastCapture?.let {
             clipboard.copy(it)
@@ -213,7 +289,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         pendingDelete = file to uri
         lastFile = null
         _state.value = _state.value
-            .copy(lastCapture = null, showPreview = false, showDoodle = false)
+            .copy(lastCapture = null, showPreview = false, showDoodle = false, showJoin = false)
             .withToast("Photo deleted", ToastTone.Signal, ToastAction.Undo)
         pendingDeleteJob = viewModelScope.launch {
             delay(DesignMotion.ToastWithActionMs)
