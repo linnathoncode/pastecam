@@ -3,4 +3,5 @@
     <string name="app_name">pastecam</string>
     <string name="app_description">Take a photo and paste it anywhere</string>
     <string name="camera_permission_required">Camera access is needed to capture an image.</string>
+    <string name="screenshot_tile_label">Screenshot</string>
 </resources>

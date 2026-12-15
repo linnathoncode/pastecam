@@ -75,6 +75,16 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.onAppVisible()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppHidden()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) heldShutterKeys.clear()

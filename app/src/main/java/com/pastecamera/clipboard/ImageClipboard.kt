@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 
 class ImageClipboard(private val context: Context) {
     private val clipboard get() = context.getSystemService(ClipboardManager::class.java)
@@ -17,7 +18,12 @@ class ImageClipboard(private val context: Context) {
         if (clipboard.primaryClipDescription?.label == LABEL) clipboard.clearPrimaryClip()
     }
 
-    private companion object {
-        const val LABEL = "Paste Camera image"
+    companion object {
+        private const val LABEL = "Paste Camera image"
+
+        // Stock Android 13+ (Pixels, emulators) shows its own "Copied" overlay on every clipboard write, so a second
+        // toast would stack on it. Many OEM skins (Xiaomi HyperOS among them) drop that overlay, so they keep ours.
+        val systemShowsCopyOverlay =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && Build.MANUFACTURER.equals("Google", ignoreCase = true)
     }
 }
