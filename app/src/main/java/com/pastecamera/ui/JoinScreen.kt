@@ -1,6 +1,6 @@
 package com.pastecamera.ui
 
-// Full-screen Join editor: pick which recent photos to join, arrange their order, choose a layout, then Join
+// Full-screen Join editor: pick which photos to join (this session's first, earlier ones behind Load older), arrange their order, choose a layout, then Join
 // copies one combined image to the clipboard.
 
 import android.graphics.ImageDecoder
@@ -72,6 +72,7 @@ private const val ThumbEdgePx = 360
 @Composable
 fun JoinScreen(
     candidates: List<Uri>,
+    olderCandidates: List<Uri>,
     isJoining: Boolean,
     onJoin: (List<Uri>, JoinLayout) -> Unit,
     onDismiss: () -> Unit,
@@ -85,9 +86,12 @@ fun JoinScreen(
     // The photo in the Order row whose move buttons are showing.
     var focused by remember { mutableStateOf<Uri?>(null) }
     val thumbs = remember { mutableStateMapOf<Uri, ImageBitmap>() }
+    // Earlier sessions' photos stay hidden until Load older is tapped.
+    var showOlder by remember(olderCandidates) { mutableStateOf(false) }
+    val visible = if (showOlder) candidates + olderCandidates else candidates
 
-    LaunchedEffect(candidates) {
-        for (uri in candidates) {
+    LaunchedEffect(visible) {
+        for (uri in visible) {
             if (uri in thumbs) continue
             val bitmap = withContext(Dispatchers.IO) {
                 runCatching {
@@ -171,7 +175,9 @@ fun JoinScreen(
         ) {
             if (picked.size < 2) {
                 Text(
-                    text = if (candidates.size < 2) {
+                    text = if (visible.size < 2 && olderCandidates.isNotEmpty() && !showOlder) {
+                        "Only one photo from this session so far. Tap Load older to add earlier ones."
+                    } else if (visible.size < 2) {
                         "Take at least two photos to join them."
                     } else {
                         "Tap photos below to add them. They join in the order you pick."
@@ -254,8 +260,11 @@ fun JoinScreen(
                 }
             }
 
-            // Every recent photo; tapping adds it to the end of the order or takes it out.
-            SectionLabel(text = "Recent photos: tap to add or remove")
+            // This session's photos (and older ones once loaded); tapping adds one to the end of the order or
+            // takes it out.
+            SectionLabel(
+                text = if (showOlder) "Photos: tap to add or remove" else "This session: tap to add or remove",
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,7 +272,7 @@ fun JoinScreen(
                     .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                candidates.forEach { uri ->
+                visible.forEach { uri ->
                     val position = picked.indexOf(uri)
                     Thumb(
                         bitmap = thumbs[uri],
@@ -274,8 +283,41 @@ fun JoinScreen(
                         onClick = { toggle(uri) },
                     )
                 }
+                if (!showOlder && olderCandidates.isNotEmpty()) {
+                    LoadOlderTile(count = olderCandidates.size, onClick = { showOlder = true })
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun LoadOlderTile(count: Int, onClick: () -> Unit) {
+    val colors = PorcelainTheme.colors
+    val shape = RoundedCornerShape(DesignRadii.Control)
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .focusRing(interaction, shape)
+            .clip(shape)
+            .background(colors.bg)
+            .border(1.dp, colors.lineStrong, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Load $count older photos" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Load\nolder\n($count)",
+            color = colors.ink,
+            style = DesignType.Meta,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

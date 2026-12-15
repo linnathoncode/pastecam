@@ -289,6 +289,7 @@ fun CameraScreen(viewModel: CameraViewModel) {
         if (state.showJoin) {
             JoinScreen(
                 candidates = state.joinCandidates,
+                olderCandidates = state.joinOlder,
                 isJoining = state.isJoining,
                 onJoin = viewModel::applyJoin,
                 onDismiss = viewModel::closeJoin,

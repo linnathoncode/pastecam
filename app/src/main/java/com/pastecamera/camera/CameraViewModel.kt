@@ -39,8 +39,10 @@ data class CameraUiState(
     val showPreview: Boolean = false,
     val showDoodle: Boolean = false,
     val showJoin: Boolean = false,
-    // Photos the Join screen can pick from, newest first.
+    // Photos the Join screen shows first: this session's, newest first.
     val joinCandidates: List<Uri> = emptyList(),
+    // Earlier photos still in the cache, behind Join's Load older button.
+    val joinOlder: List<Uri> = emptyList(),
     val isJoining: Boolean = false,
 )
 
@@ -52,6 +54,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val zoomState: StateFlow<CameraZoomState> = controller.zoomState
 
     private var lastFile: File? = null
+
+    // A session is one run of the camera screen: it starts when Pastecam opens and lasts while the app stays in
+    // memory, including trips to another app to paste. Join shows this session's photos first.
+    private val sessionStartedAt = System.currentTimeMillis()
     private var toastCounter = 0L
 
     // A deleted capture waits here until its Undo toast times out.
@@ -180,23 +186,24 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val current = _state.value.lastCapture ?: return
         val pendingName = pendingDelete?.first?.name
         viewModelScope.launch {
-            val candidates = withContext(Dispatchers.IO) {
+            val (thisSession, older) = withContext(Dispatchers.IO) {
                 store.recentCaptures()
                     .filter { it.name != pendingName }
-                    .map { store.contentUri(it) }
+                    .partition { it.lastModified() >= sessionStartedAt }
+                    .let { (now, before) -> now.map(store::contentUri) to before.map(store::contentUri) }
             }
-            // The photo the sheet was showing always leads the list, even if a newer file exists.
-            val ordered = listOf(current) + candidates.filter { it != current }
+            // The photo the sheet was showing always leads the list, even if it's from an earlier session.
             _state.value = _state.value.copy(
                 showPreview = false,
                 showJoin = true,
-                joinCandidates = ordered,
+                joinCandidates = listOf(current) + thisSession.filter { it != current },
+                joinOlder = older.filter { it != current },
             )
         }
     }
 
     fun closeJoin() {
-        _state.value = _state.value.copy(showJoin = false, joinCandidates = emptyList())
+        _state.value = _state.value.copy(showJoin = false, joinCandidates = emptyList(), joinOlder = emptyList())
     }
 
     fun applyJoin(sources: List<Uri>, layout: JoinLayout) {
@@ -219,6 +226,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         lastCapture = uri,
                         showJoin = false,
                         joinCandidates = emptyList(),
+                        joinOlder = emptyList(),
                         isJoining = false,
                         showPreview = true,
                     )
@@ -226,7 +234,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 destination.delete()
                 _state.value = _state.value
-                    .copy(isJoining = false, showJoin = false, joinCandidates = emptyList(), showPreview = true)
+                    .copy(
+                        isJoining = false,
+                        showJoin = false,
+                        joinCandidates = emptyList(),
+                        joinOlder = emptyList(),
+                        showPreview = true,
+                    )
                     .withToast("Couldn't join the photos", ToastTone.Negative)
             }
         }
