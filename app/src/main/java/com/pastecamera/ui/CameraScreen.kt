@@ -285,6 +285,15 @@ fun CameraScreen(viewModel: CameraViewModel) {
                 onDismiss = viewModel::closeDoodle,
             )
         }
+
+        if (state.showJoin) {
+            JoinScreen(
+                candidates = state.joinCandidates,
+                isJoining = state.isJoining,
+                onJoin = viewModel::applyJoin,
+                onDismiss = viewModel::closeJoin,
+            )
+        }
     }
 
     if (state.showPreview && lastCapture != null) {
@@ -299,6 +308,7 @@ fun CameraScreen(viewModel: CameraViewModel) {
             },
             onCopy = viewModel::copyAgain,
             onDraw = viewModel::openDoodle,
+            onJoin = viewModel::openJoin,
             onSave = viewModel::save,
             onShare = viewModel::share,
             onDelete = viewModel::delete,
@@ -780,6 +790,7 @@ private fun CaptureSheet(
     toast: @Composable () -> Unit,
     onCopy: () -> Unit,
     onDraw: () -> Unit,
+    onJoin: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
@@ -855,6 +866,13 @@ private fun CaptureSheet(
                     contentDescription = "Draw on photo",
                     label = "Draw",
                     onClick = { hideThen(onDraw) },
+                    modifier = Modifier.weight(1f),
+                )
+                TactileIconButton(
+                    iconRes = R.drawable.ic_join,
+                    contentDescription = "Join with other photos",
+                    label = "Join",
+                    onClick = { hideThen(onJoin) },
                     modifier = Modifier.weight(1f),
                 )
                 TactileIconButton(
