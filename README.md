@@ -19,7 +19,7 @@ Open this folder in Android Studio, allow Gradle to sync, then run the `app` con
 - Delete removes the photo and clears it from the clipboard. Undo in the toast brings it back for a few seconds.
 - Draw on a photo from its sheet; Apply copies the drawn version to the clipboard.
 - Join from a photo's sheet picks photos from this session (Load older shows earlier ones still in the cache), lets you set their order and a layout (Stack, Side by side or Grid), then copies them as one image.
-- The Screenshot tile in Quick Settings captures the whole screen into Pastecam: tap it, allow the capture in Android's prompt, and the screenshot is copied to the clipboard and kept in the same private cache as photos, never in the gallery. Open Pastecam afterwards to see it as the latest photo, draw on it or join it with others. Android asks for permission every time, by design. To add the tile, edit your Quick Settings and drag Screenshot in.
+- The Paste screenshot tile in Quick Settings captures the whole screen into Pastecam: tap it, allow the capture in Android's prompt, and the screenshot is copied to the clipboard and kept in the same private cache as photos, never in the gallery. Open Pastecam afterwards to see it as the latest photo, draw on it or join it with others. Android asks for permission every time, by design. To add the tile, edit your Quick Settings and drag Paste screenshot in (the plain Screenshot tile on some phones is the phone's own).
 - The app keeps the current capture, removes captures older than 24 hours, and limits older files to 20.
 
 Clipboard image support varies by receiving app. Test paste behavior on the specific Android apps you use.
