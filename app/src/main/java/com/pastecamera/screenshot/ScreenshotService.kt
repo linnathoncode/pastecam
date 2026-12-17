@@ -23,8 +23,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
-import android.os.Looper
-import android.widget.Toast
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.pastecamera.R
@@ -137,12 +135,12 @@ class ScreenshotService : Service() {
         image.close()
         releaseProjection()
         val result = bitmap.mapCatching { store(it) }
+        val thumbnail = if (result.isSuccess) bitmap.getOrNull()?.let { thumbnailOf(it) } else null
         bitmap.getOrNull()?.recycle()
-        if (result.isSuccess) {
-            showToast(if (ImageClipboard.systemShowsCopyOverlay) null else "Screenshot copied. Paste it anywhere")
-        } else {
-            showToast("Couldn't take the screenshot")
-        }
+        ScreenshotResults.deliver(
+            this,
+            if (result.isSuccess) ScreenshotResult.Copied(thumbnail) else ScreenshotResult.Failed,
+        )
         finish()
     }
 
@@ -167,9 +165,18 @@ class ScreenshotService : Service() {
     private fun fail() {
         busy = false
         releaseProjection()
-        showToast("Couldn't take the screenshot")
+        ScreenshotResults.deliver(this, ScreenshotResult.Failed)
         finish()
     }
+
+    /** A small copy for the indicator; the full screenshot stays only in the file. */
+    private fun thumbnailOf(bitmap: Bitmap): Bitmap? = runCatching {
+        val scale = THUMBNAIL_HEIGHT.toFloat() / bitmap.height
+        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, THUMBNAIL_HEIGHT, true)
+        // createScaledBitmap hands back the same bitmap when no scaling is needed, and that one gets recycled.
+        if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
+    }.getOrNull()
 
     private fun releaseProjection() {
         latest?.close()
@@ -193,11 +200,6 @@ class ScreenshotService : Service() {
         thread?.quitSafely()
         thread = null
         super.onDestroy()
-    }
-
-    private fun showToast(text: String?) {
-        if (text == null) return
-        Handler(Looper.getMainLooper()).post { Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show() }
     }
 
     private fun notification(): Notification {
@@ -232,6 +234,7 @@ class ScreenshotService : Service() {
         private const val SETTLE_MS = 450L
         private const val TIMEOUT_MS = 5_000L
         private const val JPEG_QUALITY = 95
+        private const val THUMBNAIL_HEIGHT = 240
 
         fun start(context: Context, resultCode: Int, data: Intent, size: ScreenSize) {
             val intent = Intent(context, ScreenshotService::class.java)
