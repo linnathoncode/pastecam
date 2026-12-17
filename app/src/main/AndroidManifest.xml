@@ -23,9 +23,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Invisible, in its own task, so tapping the tile never brings Pastecam's camera into the screenshot. -->
+        <!-- Invisible, in its own task, so tapping the tile never brings Pastecam's camera into the screenshot.
+             It stays open through the capture to show the flash and card, so it handles rotation itself. -->
         <activity
             android:name=".screenshot.ScreenshotActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""
