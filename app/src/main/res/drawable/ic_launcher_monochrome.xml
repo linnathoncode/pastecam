@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed-icon (Android 13+) layer: the shutter ring and dot as one flat shape, sized to match the glass mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.5627"
+        android:scaleY="0.5627"
+        android:translateX="17.99"
+        android:translateY="17.99">
+        <path
+            android:pathData="M75.97,31.11 A35,35 0 0 1 98.61,69.22 M86.50,90.81 A35,35 0 0 1 42.17,91.36 M29.53,70.08 A35,35 0 0 1 51.22,31.42"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="15" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M64,50.4 A13.6,13.6 0 1 0 64,77.6 A13.6,13.6 0 1 0 64,50.4 Z" />
+    </group>
+</vector>
