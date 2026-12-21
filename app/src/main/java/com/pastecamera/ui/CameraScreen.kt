@@ -347,7 +347,7 @@ private fun TopChromeBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Image(
-                painter = painterResource(R.drawable.ic_launcher),
+                painter = painterResource(R.drawable.pastecam_logo),
                 contentDescription = null,
                 modifier = Modifier
                     .size(26.dp)
@@ -747,7 +747,7 @@ private fun PermissionScreen(
     ) {
         Spacer(Modifier.weight(1f))
         Image(
-            painter = painterResource(R.drawable.ic_launcher),
+            painter = painterResource(R.drawable.pastecam_logo),
             contentDescription = null,
             modifier = Modifier
                 .size(64.dp)
