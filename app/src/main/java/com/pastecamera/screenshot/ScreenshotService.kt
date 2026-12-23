@@ -1,7 +1,7 @@
 package com.pastecamera.screenshot
 
-// Takes one screenshot with MediaProjection, keeps it in Pastecam's private cache like a camera capture and copies
-// it to the clipboard. Nothing is written to the gallery or shared storage.
+// Takes one screenshot with MediaProjection, which Android makes the person allow every time. This is the backup for
+// when ScreenshotAccessibilityService is off, can't capture, or isn't available (Android 10).
 
 import android.app.Activity
 import android.app.Notification
@@ -26,8 +26,6 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.pastecamera.R
-import com.pastecamera.clipboard.ImageClipboard
-import com.pastecamera.storage.TemporaryImageStore
 
 class ScreenshotService : Service() {
     private var thread: HandlerThread? = null
@@ -134,32 +132,10 @@ class ScreenshotService : Service() {
         val bitmap = runCatching { image.toBitmap() }
         image.close()
         releaseProjection()
-        val result = bitmap.mapCatching { store(it) }
-        val thumbnail = if (result.isSuccess) bitmap.getOrNull()?.let { thumbnailOf(it) } else null
+        val result = bitmap.getOrNull()?.let { ScreenshotStore.keep(this, it, startedAt) } ?: ScreenshotResult.Failed
         bitmap.getOrNull()?.recycle()
-        ScreenshotResults.deliver(
-            this,
-            if (result.isSuccess) ScreenshotResult.Copied(thumbnail) else ScreenshotResult.Failed,
-        )
+        ScreenshotResults.deliver(this, result)
         finish()
-    }
-
-    private fun store(bitmap: Bitmap) {
-        val store = TemporaryImageStore(this)
-        val file = store.createCaptureFile()
-        try {
-            file.outputStream().use { output ->
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) { "JPEG encode failed" }
-            }
-        } catch (error: Throwable) {
-            file.delete()
-            throw error
-        }
-        val uri = store.contentUri(file)
-        ImageClipboard(this).copy(uri)
-        store.rememberCurrent(file)
-        store.markOutsideCapture(startedAt)
-        store.cleanup()
     }
 
     private fun fail() {
@@ -168,15 +144,6 @@ class ScreenshotService : Service() {
         ScreenshotResults.deliver(this, ScreenshotResult.Failed)
         finish()
     }
-
-    /** A small copy for the indicator; the full screenshot stays only in the file. */
-    private fun thumbnailOf(bitmap: Bitmap): Bitmap? = runCatching {
-        val scale = THUMBNAIL_HEIGHT.toFloat() / bitmap.height
-        val width = (bitmap.width * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(bitmap, width, THUMBNAIL_HEIGHT, true)
-        // createScaledBitmap hands back the same bitmap when no scaling is needed, and that one gets recycled.
-        if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
-    }.getOrNull()
 
     private fun releaseProjection() {
         latest?.close()
@@ -233,8 +200,6 @@ class ScreenshotService : Service() {
         private const val MAX_IMAGES = 3
         private const val SETTLE_MS = 450L
         private const val TIMEOUT_MS = 5_000L
-        private const val JPEG_QUALITY = 95
-        private const val THUMBNAIL_HEIGHT = 240
 
         fun start(context: Context, resultCode: Int, data: Intent, size: ScreenSize) {
             val intent = Intent(context, ScreenshotService::class.java)

@@ -4,4 +4,7 @@
     <string name="app_description">Take a photo and paste it anywhere</string>
     <string name="camera_permission_required">Camera access is needed to capture an image.</string>
     <string name="screenshot_tile_label">Paste screenshot</string>
+    <string name="screenshot_service_label">pastecam screenshots</string>
+    <string name="screenshot_service_summary">Take screenshots from the tile without a prompt</string>
+    <string name="screenshot_service_description">Lets the Paste screenshot tile take a screenshot without asking you each time. pastecam takes one only when you tap the tile, copies it to your clipboard and keeps it in private app storage. It can\'t type, tap or follow what you do.</string>
 </resources>

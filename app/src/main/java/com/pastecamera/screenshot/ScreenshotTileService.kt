@@ -29,7 +29,12 @@ class ScreenshotTileService : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun startCapture() {
         // Collapsing the shade first keeps it out of the screenshot.
-        val intent = ScreenshotActivity.intent(this)
+        // The first tap offers to do away with Android's prompt; from then on the tile goes straight to capturing.
+        val intent = if (ScreenshotSetupActivity.shouldOffer(this)) {
+            ScreenshotSetupActivity.tileIntent(this)
+        } else {
+            ScreenshotActivity.intent(this)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pending = PendingIntent.getActivity(
                 this,
