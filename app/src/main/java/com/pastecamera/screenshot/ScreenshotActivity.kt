@@ -1,8 +1,10 @@
 package com.pastecamera.screenshot
 
-// Asks Android for screen capture consent, hands the answer to ScreenshotService, then shows that the screenshot was
-// taken the way the system screenshot does: a quick white flash and a short haptic tick, then a small card with the
-// thumbnail at the top of the screen for a couple of seconds.
+// Gets the tile's screenshot taken, then shows that it was, the way the system screenshot does: a quick white flash and
+// a short haptic tick, then a small card with the thumbnail at the top of the screen for a couple of seconds.
+//
+// With ScreenshotAccessibilityService turned on, that service takes it and Android asks nothing. Otherwise, or if that
+// service can't capture, this asks for Android's screen capture consent and hands the answer to ScreenshotService.
 //
 // An app can only draw over other apps from a window of its own: a service can't open an activity after the capture
 // without the "display over other apps" permission. So this activity stays open while the service captures. Until
@@ -13,7 +15,6 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +24,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -50,7 +52,9 @@ class ScreenshotActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var waiting = false
     private var dismissing = false
-    private val onResult: (ScreenshotResult) -> Unit = { show(it) }
+    private val onResult: (ScreenshotResult) -> Unit = { result ->
+        if (result is ScreenshotResult.Unavailable) askForConsent() else show(result)
+    }
 
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
@@ -72,6 +76,31 @@ class ScreenshotActivity : ComponentActivity() {
             if (savedInstanceState.getBoolean(STATE_WAITING)) waitForResult()
             return
         }
+        if (ScreenshotAccessibilityService.isTurnedOn(this)) captureWithoutPrompt() else askForConsent()
+    }
+
+    private fun captureWithoutPrompt() {
+        waitForResult()
+        // The quick settings panel is still sliding away when this opens. Nothing reports when it's gone, so give it time.
+        handler.postDelayed({ captureWhenConnected(SystemClock.uptimeMillis() + CONNECT_LIMIT_MS) }, PANEL_CLOSE_MS)
+    }
+
+    /** Right after Pastecam starts, Android may still be starting the service, so give it a moment before the backup. */
+    private fun captureWhenConnected(deadline: Long) {
+        val service = ScreenshotAccessibilityService.connected
+        when {
+            service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> service.capture()
+            SystemClock.uptimeMillis() < deadline -> handler.postDelayed({ captureWhenConnected(deadline) }, CONNECT_POLL_MS)
+            else -> askForConsent()
+        }
+    }
+
+    private fun askForConsent() {
+        if (isFinishing || isDestroyed) return
+        // The prompt can stay up as long as the person likes, so the limit on waiting for a result doesn't apply.
+        waiting = false
+        handler.removeCallbacksAndMessages(null)
+        ScreenshotResults.stopListening(onResult)
         val manager = getSystemService(MediaProjectionManager::class.java)
         val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // Whole screen only: skips Android 14's "a single app" choice, which makes no sense for a screenshot.
@@ -111,7 +140,6 @@ class ScreenshotActivity : ComponentActivity() {
         waiting = false
         handler.removeCallbacksAndMessages(null)
         val success = result is ScreenshotResult.Copied
-        val thumbnail = (result as? ScreenshotResult.Copied)?.thumbnail
 
         val root = FrameLayout(this)
         setContentView(root)
@@ -141,11 +169,11 @@ class ScreenshotActivity : ComponentActivity() {
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
                         root.removeView(flash)
-                        showCard(root, success, thumbnail)
+                        showCard(root, result)
                     }
                 })
         } else {
-            showCard(root, success, thumbnail)
+            showCard(root, result)
         }
     }
 
@@ -154,7 +182,8 @@ class ScreenshotActivity : ComponentActivity() {
      * outside the card go straight to the app below and close it early; a tap on the card opens Pastecam, where the
      * screenshot is the latest photo.
      */
-    private fun showCard(root: FrameLayout, success: Boolean, thumbnail: Bitmap?) {
+    private fun showCard(root: FrameLayout, result: ScreenshotResult) {
+        val success = result is ScreenshotResult.Copied
         if (isFinishing || isDestroyed) return
         val topInset = ViewCompat.getRootWindowInsets(window.decorView)
             ?.getInsets(WindowInsetsCompat.Type.systemBars())?.top ?: 0
@@ -167,7 +196,7 @@ class ScreenshotActivity : ComponentActivity() {
             y = topInset + dp(10)
         }
 
-        val card = card(success, thumbnail)
+        val card = card(result)
         root.addView(card, FrameLayout.LayoutParams(WRAP, WRAP))
         if (success) card.setOnClickListener { openPastecam() }
 
@@ -179,7 +208,19 @@ class ScreenshotActivity : ComponentActivity() {
         handler.postDelayed({ dismiss(card) }, if (success) CARD_SHOWN_MS else CARD_FAILED_SHOWN_MS)
     }
 
-    private fun card(success: Boolean, thumbnail: Bitmap?): View {
+    private fun card(result: ScreenshotResult): View {
+        val success = result is ScreenshotResult.Copied
+        val thumbnail = (result as? ScreenshotResult.Copied)?.thumbnail
+        val title = when (result) {
+            is ScreenshotResult.Copied -> "Screenshot copied"
+            ScreenshotResult.Protected -> "This screen can't be captured"
+            ScreenshotResult.Unavailable, ScreenshotResult.Failed -> "Couldn't take the screenshot"
+        }
+        val detail = when (result) {
+            is ScreenshotResult.Copied -> "Paste it anywhere · tap to open"
+            ScreenshotResult.Protected -> "The app you're in blocks screenshots"
+            ScreenshotResult.Unavailable, ScreenshotResult.Failed -> null
+        }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -209,16 +250,16 @@ class ScreenshotActivity : ComponentActivity() {
         val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(
             TextView(this).apply {
-                text = if (success) "Screenshot copied" else "Couldn't take the screenshot"
+                text = title
                 setTextColor(if (success) TITLE_COLOR else ERROR_COLOR)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = ResourcesCompat.getFont(this@ScreenshotActivity, R.font.inter_semibold)
             },
         )
-        if (success) {
+        if (detail != null) {
             texts.addView(
                 TextView(this).apply {
-                    text = "Paste it anywhere · tap to open"
+                    text = detail
                     setTextColor(META_COLOR)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     typeface = ResourcesCompat.getFont(this@ScreenshotActivity, R.font.inter_regular)
@@ -286,6 +327,9 @@ class ScreenshotActivity : ComponentActivity() {
     companion object {
         private const val STATE_WAITING = "waiting"
         private const val WAIT_LIMIT_MS = 8_000L
+        private const val PANEL_CLOSE_MS = 700L
+        private const val CONNECT_LIMIT_MS = 1_500L
+        private const val CONNECT_POLL_MS = 100L
         private const val FLASH_ALPHA = 0.7f
         private const val FLASH_MS = 220L
         private const val CARD_IN_MS = 160L

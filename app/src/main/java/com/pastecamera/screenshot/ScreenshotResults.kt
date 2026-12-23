@@ -1,8 +1,8 @@
 package com.pastecamera.screenshot
 
-// Hands a finished screenshot from ScreenshotService to the ScreenshotActivity that is waiting to show it. Both run in
-// the same process, so a plain listener is enough. If nothing is waiting (the activity was closed or killed), the
-// result falls back to a system toast so there is still some sign of it.
+// Hands a finished screenshot from whichever service took it to the ScreenshotActivity that is waiting to show it. They
+// all run in the same process, so a plain listener is enough. If nothing is waiting (the activity was closed or
+// killed), the result falls back to a system toast so there is still some sign of it.
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -14,6 +14,12 @@ import com.pastecamera.clipboard.ImageClipboard
 sealed interface ScreenshotResult {
     /** The screenshot is on the clipboard. [thumbnail] is a small copy for the on-screen indicator. */
     class Copied(val thumbnail: Bitmap?) : ScreenshotResult
+
+    /** The app on screen blocks screenshots, so there is no picture. The clipboard is untouched. */
+    data object Protected : ScreenshotResult
+
+    /** The accessibility service couldn't capture. The screen recording prompt can still be tried. */
+    data object Unavailable : ScreenshotResult
 
     data object Failed : ScreenshotResult
 }
@@ -50,7 +56,8 @@ object ScreenshotResults {
         val text = when (result) {
             is ScreenshotResult.Copied ->
                 if (ImageClipboard.systemShowsCopyOverlay) null else "Screenshot copied. Paste it anywhere"
-            ScreenshotResult.Failed -> "Couldn't take the screenshot"
+            ScreenshotResult.Protected -> "This app blocks screenshots"
+            ScreenshotResult.Unavailable, ScreenshotResult.Failed -> "Couldn't take the screenshot"
         } ?: return
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }

@@ -96,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pastecamera.R
 import com.pastecamera.camera.CameraViewModel
 import com.pastecamera.camera.CameraZoomState
+import com.pastecamera.screenshot.ScreenshotSetupActivity
 import com.pastecamera.ui.components.TactileButton
 import com.pastecamera.ui.components.TactileButtonVariant
 import com.pastecamera.ui.components.TactileIconButton
@@ -153,11 +154,17 @@ fun CameraScreen(viewModel: CameraViewModel) {
             context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false
     }
 
-    // Coming back from Settings re-checks the permission.
+    // The way to set up prompt-free screenshots shows only while there is something to turn on.
+    var canSetUpScreenshots by remember { mutableStateOf(ScreenshotSetupActivity.canTurnOn(context)) }
+
+    // Coming back from Settings re-checks both.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) hasPermission = context.hasCameraPermission()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = context.hasCameraPermission()
+                canSetUpScreenshots = ScreenshotSetupActivity.canTurnOn(context)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -200,6 +207,11 @@ fun CameraScreen(viewModel: CameraViewModel) {
             TopChromeBar(
                 lastCapture = lastCapture,
                 onOpenRecent = viewModel::openPreview,
+                onSetUpScreenshots = if (canSetUpScreenshots) {
+                    { context.startActivity(ScreenshotSetupActivity.intent(context)) }
+                } else {
+                    null
+                },
             )
 
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -331,6 +343,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 private fun TopChromeBar(
     lastCapture: Uri?,
     onOpenRecent: () -> Unit,
+    onSetUpScreenshots: (() -> Unit)?,
 ) {
     val colors = PorcelainTheme.colors
     Row(
@@ -360,8 +373,17 @@ private fun TopChromeBar(
             )
         }
 
-        // Only the last photo is reachable from here, so there's no button until one exists.
-        if (lastCapture != null) LatestCaptureControl(uri = lastCapture, onClick = onOpenRecent)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onSetUpScreenshots != null) {
+                TactileIconButton(
+                    iconRes = R.drawable.ic_screenshot,
+                    contentDescription = "Set up screenshots",
+                    onClick = onSetUpScreenshots,
+                )
+            }
+            // Only the last photo is reachable from here, so there's no button until one exists.
+            if (lastCapture != null) LatestCaptureControl(uri = lastCapture, onClick = onOpenRecent)
+        }
     }
 }
 

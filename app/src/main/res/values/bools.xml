@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Accessibility services can take screenshots from Android 11 (API 30) on; see values-v30. -->
+    <bool name="screenshot_service_supported">false</bool>
+</resources>
