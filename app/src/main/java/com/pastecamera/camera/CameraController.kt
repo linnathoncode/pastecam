@@ -1,8 +1,10 @@
 package com.pastecamera.camera
 
-// Owns CameraX lifecycle binding, capture, flash, tap-to-focus, and continuous zoom state.
+// Owns CameraX lifecycle binding, capture, capture rotation, flash, tap-to-focus, and continuous zoom state.
 
 import android.content.Context
+import android.view.OrientationEventListener
+import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -15,6 +17,7 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +52,20 @@ class CameraController(private val context: Context) {
     private var previewView: PreviewView? = null
     private var lensFacing = CameraSelector.LENS_FACING_BACK
 
+    // The screen is locked to portrait, so the camera has to be told how the phone is held. Only the photo turns; the
+    // viewfinder already moves with the phone.
+    private var captureRotation = Surface.ROTATION_0
+    private val orientationListener = object : OrientationEventListener(context) {
+        override fun onOrientationChanged(orientation: Int) {
+            captureRotation = captureRotation(captureRotation, orientation)
+            imageCapture.targetRotation = captureRotation
+        }
+    }
+    private val orientationObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) = orientationListener.enable()
+        override fun onStop(owner: LifecycleOwner) = orientationListener.disable()
+    }
+
     private val _zoomState = MutableStateFlow(CameraZoomState())
     val zoomState: StateFlow<CameraZoomState> = _zoomState.asStateFlow()
 
@@ -61,7 +78,9 @@ class CameraController(private val context: Context) {
     }
 
     fun bind(owner: LifecycleOwner, previewView: PreviewView) {
+        lifecycleOwner?.lifecycle?.removeObserver(orientationObserver)
         lifecycleOwner = owner
+        owner.lifecycle.addObserver(orientationObserver)
         this.previewView = previewView
         bindCamera()
     }
