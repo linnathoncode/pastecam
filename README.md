@@ -18,6 +18,7 @@ Open this folder in Android Studio, allow Gradle to sync, then run the `app` con
 - Save writes the current photo to `Pictures/pastecam/`.
 - Share is available when paste is not supported by the destination app.
 - Delete removes the photo and clears it from the clipboard. Undo in the toast brings it back for a few seconds.
+- The last photo is still there when you come back, even if Android closed the app in the meantime. A photo you deleted stays deleted.
 - Draw on a photo from its sheet; Apply copies the drawn version to the clipboard.
 - Join from a photo's sheet picks photos from this session (Load older shows earlier ones still in the cache), lets you set their order and a layout (Stack, Side by side or Grid), then copies them as one image.
 - The Paste screenshot tile in Quick Settings captures the whole screen into Pastecam: tap it, and the screenshot is copied to the clipboard and kept in the same private cache as photos, never in the gallery. A quick white flash and a haptic tick show it was taken, then a small card with the thumbnail sits at the top of the screen for a couple of seconds; tap it to open Pastecam, or just carry on and it gets out of the way. Open Pastecam afterwards to see it as the latest photo, draw on it or join it with others. To add the tile, edit your Quick Settings and drag Paste screenshot in (the plain Screenshot tile on some phones is the phone's own).

@@ -69,6 +69,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val state: StateFlow<CameraUiState> = _state.asStateFlow()
 
     init {
+        store.finishInterruptedDelete()
+        // Android may have closed the app since the last photo. It was copied when it was taken, so the clipboard is
+        // left alone here.
+        store.currentCapture()?.let { file ->
+            lastFile = file
+            _state.value = _state.value.copy(lastCapture = store.contentUri(file))
+        }
         viewModelScope.launch(Dispatchers.IO) { store.cleanup() }
     }
 
@@ -304,6 +311,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         finishPendingDelete()
         clipboard.clearIfOurs()
         pendingDelete = file to uri
+        store.markDeleting(file)
         lastFile = null
         _state.value = _state.value
             .copy(lastCapture = null, showPreview = false, showDoodle = false, showJoin = false)
@@ -319,6 +327,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         pendingDeleteJob?.cancel()
         pendingDelete = null
         lastFile = file
+        store.rememberCurrent(file)
         clipboard.copy(uri)
         _state.value = _state.value.copy(lastCapture = uri).withToast("Photo restored and copied")
     }

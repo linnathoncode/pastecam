@@ -16,22 +16,38 @@ class TemporaryImageStore(private val context: Context) {
 
     fun contentUri(file: File) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
+    /** Call once [file] is completely written: this is the photo that comes back when the app is opened again. */
     fun rememberCurrent(file: File) {
-        preferences.edit().putString(CURRENT_CAPTURE, file.name).apply()
+        val edit = preferences.edit().putString(CURRENT_CAPTURE, file.name)
+        if (preferences.getString(DELETING_CAPTURE, null) == file.name) edit.remove(DELETING_CAPTURE)
+        edit.apply()
+    }
+
+    /** Notes that [file] was deleted but can still be undone, so it doesn't come back if the app is closed meanwhile. */
+    fun markDeleting(file: File) {
+        val edit = preferences.edit().putString(DELETING_CAPTURE, file.name)
+        if (preferences.getString(CURRENT_CAPTURE, null) == file.name) edit.remove(CURRENT_CAPTURE)
+        edit.apply()
     }
 
     fun delete(file: File) {
         file.delete()
-        if (preferences.getString(CURRENT_CAPTURE, null) == file.name) {
-            preferences.edit().remove(CURRENT_CAPTURE).apply()
-        }
+        val edit = preferences.edit()
+        if (preferences.getString(CURRENT_CAPTURE, null) == file.name) edit.remove(CURRENT_CAPTURE)
+        if (preferences.getString(DELETING_CAPTURE, null) == file.name) edit.remove(DELETING_CAPTURE)
+        edit.apply()
     }
 
-    /** The capture the app treats as current, if its file is still there. */
+    /** Finishes a delete that was waiting for Undo when the app was closed. */
+    fun finishInterruptedDelete() {
+        preferences.getString(DELETING_CAPTURE, null)?.let { delete(File(capturesDirectory, it)) }
+    }
+
+    /** The capture the app treats as current, if its file is still there and not due for deletion. */
     fun currentCapture(): File? =
         preferences.getString(CURRENT_CAPTURE, null)
             ?.let { File(capturesDirectory, it) }
-            ?.takeIf { it.isFile && it.length() > 0 }
+            ?.takeIf { it.isFile && it.length() > 0 && it.lastModified() > System.currentTimeMillis() - MAX_AGE_MILLIS }
 
     /**
      * Notes that a capture was taken from outside the app (the screenshot tile), from [takenAt] on. The earliest
@@ -71,6 +87,7 @@ class TemporaryImageStore(private val context: Context) {
 
     companion object {
         private const val CURRENT_CAPTURE = "current_capture"
+        private const val DELETING_CAPTURE = "deleting_capture"
         private const val OUTSIDE_CAPTURES_SINCE = "outside_captures_since"
         private const val MAX_CAPTURES = 20
         private const val MAX_AGE_MILLIS = 24 * 60 * 60 * 1000L
