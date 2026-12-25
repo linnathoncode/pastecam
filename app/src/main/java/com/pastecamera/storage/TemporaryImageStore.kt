@@ -1,7 +1,12 @@
 package com.pastecamera.storage
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.io.File
 import java.util.UUID
 
@@ -15,6 +20,9 @@ class TemporaryImageStore(private val context: Context) {
     }
 
     fun contentUri(file: File) = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    /** Whether the capture behind one of our own [uri]s is still in the cache. */
+    fun exists(uri: Uri): Boolean = uri.lastPathSegment?.let { File(capturesDirectory, it).isFile } == true
 
     /** Call once [file] is completely written: this is the photo that comes back when the app is opened again. */
     fun rememberCurrent(file: File) {
@@ -74,18 +82,37 @@ class TemporaryImageStore(private val context: Context) {
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
 
+    /**
+     * Deletes every capture older than 24 hours, the current one included, and the oldest ones past the limit. Then
+     * sets the alarm for the next one due, so call this after each new capture. Photos saved to the gallery are
+     * copies and are never touched.
+     */
     fun cleanup() {
-        val currentName = preferences.getString(CURRENT_CAPTURE, null)
-        val files = capturesDirectory.listFiles()?.sortedByDescending { it.lastModified() } ?: return
-        val expiry = System.currentTimeMillis() - MAX_AGE_MILLIS
-        files.forEachIndexed { index, file ->
-            if (file.name != currentName && (file.lastModified() < expiry || index >= MAX_CAPTURES)) {
-                file.delete()
-            }
+        // One at a time, or a run that started before a new capture could cancel that capture's alarm.
+        synchronized(cleanupLock) {
+            val files = capturesDirectory.listFiles().orEmpty().associateBy { it.name }
+            val now = System.currentTimeMillis()
+            val plan = planCleanup(
+                images = files.values.map { CachedImage(it.name, it.lastModified()) },
+                current = preferences.getString(CURRENT_CAPTURE, null),
+                now = now,
+                maxAge = MAX_AGE_MILLIS,
+                maxCount = MAX_CAPTURES,
+            )
+            plan.delete.forEach { delete(files.getValue(it)) }
+            plan.restamp.forEach { files.getValue(it).setLastModified(now) }
+            CleanupReceiver.schedule(context, plan.nextInMillis)
+            if (plan.delete.isNotEmpty()) _cleaned.tryEmit(Unit)
         }
     }
 
     companion object {
+        private val cleanupLock = Any()
+        private val _cleaned = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        /** Fires after a cleanup deleted something, so an open screen can let go of photos that are gone. */
+        val cleaned: SharedFlow<Unit> = _cleaned.asSharedFlow()
+
         private const val CURRENT_CAPTURE = "current_capture"
         private const val DELETING_CAPTURE = "deleting_capture"
         private const val OUTSIDE_CAPTURES_SINCE = "outside_captures_since"

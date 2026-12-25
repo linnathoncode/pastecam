@@ -18,6 +18,17 @@ class ImageClipboard(private val context: Context) {
         if (clipboard.primaryClipDescription?.label == LABEL) clipboard.clearPrimaryClip()
     }
 
+    /**
+     * Clears the clipboard if it still holds a pastecam image whose file has been deleted. Android only lets the app
+     * in focus look at the clipboard, so this does nothing from the background.
+     */
+    fun clearIfGone() {
+        if (clipboard.primaryClipDescription?.label != LABEL) return
+        val uri = clipboard.primaryClip?.getItemAt(0)?.uri ?: return
+        val exists = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.close() }.isSuccess
+        if (!exists) clipboard.clearPrimaryClip()
+    }
+
     companion object {
         private const val LABEL = "Paste Camera image"
 

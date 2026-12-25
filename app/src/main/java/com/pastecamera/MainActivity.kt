@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) heldShutterKeys.clear()
+        if (hasFocus) viewModel.onAppFocused() else heldShutterKeys.clear()
     }
 
     private fun isViewfinderShowing(): Boolean {

@@ -5,6 +5,8 @@
     <!-- Screenshot tile, when it has to ask each time: MediaProjection must run in a foreground service. Both are granted at install, no prompt. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Deleting temporary photos at 24 hours: alarms are lost when the phone restarts. Granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -78,6 +80,17 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Deletes temporary photos once they are 24 hours old. Its own alarm wakes it; a restart or an update sets
+             that alarm again. -->
+        <receiver
+            android:name=".storage.CleanupReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"

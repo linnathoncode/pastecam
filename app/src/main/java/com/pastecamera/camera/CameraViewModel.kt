@@ -76,7 +76,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             lastFile = file
             _state.value = _state.value.copy(lastCapture = store.contentUri(file))
         }
-        viewModelScope.launch(Dispatchers.IO) { store.cleanup() }
+        viewModelScope.launch { TemporaryImageStore.cleaned.collect { dropMissingPhotos() } }
     }
 
     private fun CameraUiState.withToast(
@@ -127,10 +127,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     /**
      * Picks up a screenshot taken with the Quick Settings tile while the app was away, so it shows as the latest
-     * photo, ready to open, draw on or join. It is already on the clipboard, so nothing is copied here.
+     * photo, ready to open, draw on or join. It is already on the clipboard, so nothing is copied here. Photos that
+     * passed 24 hours are deleted first, in case Android held the cleanup alarm back.
      */
     fun onAppVisible() {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.cleanup() }
+            dropMissingPhotos()
             val since = withContext(Dispatchers.IO) { store.outsideCapturesSince() } ?: return@launch
             val current = withContext(Dispatchers.IO) { store.currentCapture() } ?: return@launch
             if (current.lastModified() < since || current == lastFile) return@launch
@@ -143,6 +146,34 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     /** The app went out of view: from here on, tile screenshots are new outside captures. */
     fun onAppHidden() {
         store.clearOutsideCaptures()
+    }
+
+    /** Only an app in focus may look at the clipboard, so a copied photo that has expired is cleared from here. */
+    fun onAppFocused() = clipboard.clearIfGone()
+
+    /** Lets go of photos whose files are gone, closing whatever was showing them, so no screen is left without one. */
+    private fun dropMissingPhotos() {
+        clipboard.clearIfGone()
+        val state = _state.value
+        val file = lastFile
+        if (file != null && !file.exists()) {
+            lastFile = null
+            _state.value = state
+                .copy(
+                    lastCapture = null,
+                    showPreview = false,
+                    showDoodle = false,
+                    showJoin = false,
+                    joinCandidates = emptyList(),
+                    joinOlder = emptyList(),
+                )
+                .withToast("Photo deleted after 24 hours", ToastTone.Signal)
+        } else if (state.showJoin) {
+            _state.value = state.copy(
+                joinCandidates = state.joinCandidates.filter(store::exists),
+                joinOlder = state.joinOlder.filter(store::exists),
+            )
+        }
     }
 
     fun cycleFlash() {
@@ -200,7 +231,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 destination.delete()
                 _state.value = _state.value
-                    .copy(showDoodle = false, showPreview = true)
+                    .copy(showDoodle = false, showPreview = _state.value.lastCapture != null)
                     .withToast("Couldn't save the doodle", ToastTone.Negative)
             }
         }
@@ -263,7 +294,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         showJoin = false,
                         joinCandidates = emptyList(),
                         joinOlder = emptyList(),
-                        showPreview = true,
+                        showPreview = _state.value.lastCapture != null,
                     )
                     .withToast("Couldn't join the photos", ToastTone.Negative)
             }
@@ -326,6 +357,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val (file, uri) = pendingDelete ?: return
         pendingDeleteJob?.cancel()
         pendingDelete = null
+        if (!file.exists()) return
         lastFile = file
         store.rememberCurrent(file)
         clipboard.copy(uri)
