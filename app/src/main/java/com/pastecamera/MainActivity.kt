@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.pastecamera.camera.CameraViewModel
 import com.pastecamera.ui.CameraScreen
 import com.pastecamera.ui.theme.PasteCameraTheme
+import com.pastecamera.update.AndroidPhone
 
 class MainActivity : ComponentActivity() {
     private val viewModel: CameraViewModel by viewModels()
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.onAppVisible()
+        AndroidPhone.updater(this).opened()
     }
 
     override fun onStop() {

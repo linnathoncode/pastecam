@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import android.widget.ImageView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -28,6 +29,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -108,6 +111,9 @@ import com.pastecamera.ui.theme.DesignRadii
 import com.pastecamera.ui.theme.DesignType
 import com.pastecamera.ui.theme.MinTouchTarget
 import com.pastecamera.ui.theme.PorcelainTheme
+import com.pastecamera.update.AndroidPhone
+import com.pastecamera.update.UpdatePress
+import com.pastecamera.update.UpdateState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -196,6 +202,14 @@ fun CameraScreen(viewModel: CameraViewModel) {
 
     val lastCapture = state.lastCapture
 
+    val updater = remember { AndroidPhone.updater(context) }
+    val update by updater.state.collectAsStateWithLifecycle()
+    var showUpdate by remember { mutableStateOf(false) }
+    // A step the person is waiting for, or a failure, belongs in view. Once: a panel they closed stays closed.
+    LaunchedEffect(update.phase, update.error) {
+        if (update.phase != UpdateState.Phase.Idle || update.error != null) showUpdate = true
+    }
+
     val backdrop = rememberGlassBackdrop()
 
     Box(
@@ -206,6 +220,8 @@ fun CameraScreen(viewModel: CameraViewModel) {
         Column(modifier = Modifier.fillMaxSize()) {
             TopChromeBar(
                 lastCapture = lastCapture,
+                updateReady = update.available != null,
+                onVersion = { showUpdate = !showUpdate },
                 onOpenRecent = viewModel::openPreview,
                 onSetUpScreenshots = if (canSetUpScreenshots) {
                     { context.startActivity(ScreenshotSetupActivity.intent(context)) }
@@ -290,6 +306,33 @@ fun CameraScreen(viewModel: CameraViewModel) {
             }
         }
 
+        if (showUpdate) {
+            BackHandler { showUpdate = false }
+            // A tap anywhere else closes it.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClickLabel = "Close",
+                        onClick = { showUpdate = false },
+                    ),
+            )
+            UpdatePanel(
+                state = update,
+                onPress = { press ->
+                    if (press == UpdatePress.OpenPermission) context.startActivity(AndroidPhone.permissionPage(context))
+                    updater.press(press)
+                },
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, top = 62.dp)
+                    // Taps on the panel itself stay in it.
+                    .pointerInput(Unit) { detectTapGestures {} },
+            )
+        }
+
         if (state.showDoodle && lastCapture != null) {
             DoodleScreen(
                 uri = lastCapture,
@@ -342,6 +385,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 private fun TopChromeBar(
     lastCapture: Uri?,
+    updateReady: Boolean,
+    onVersion: () -> Unit,
     onOpenRecent: () -> Unit,
     onSetUpScreenshots: (() -> Unit)?,
 ) {
@@ -355,17 +400,42 @@ private fun TopChromeBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        // The logo opens the version and the app's own update; a dot on it is the only sign of a new one.
+        val interactionSource = remember { MutableInteractionSource() }
         Row(
+            modifier = Modifier
+                .heightIn(min = MinTouchTarget)
+                .focusRing(interactionSource, RoundedCornerShape(DesignRadii.Control))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClickLabel = if (updateReady) "See the update" else "See the version",
+                    role = Role.Button,
+                    onClick = onVersion,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Image(
-                painter = painterResource(R.drawable.pastecam_logo),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp)),
-            )
+            Box {
+                Image(
+                    painter = painterResource(R.drawable.pastecam_logo),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(7.dp)),
+                )
+                if (updateReady) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 4.dp, y = (-4).dp)
+                            .size(11.dp)
+                            .background(colors.bg, CircleShape)
+                            .padding(2.dp)
+                            .background(colors.accent, CircleShape),
+                    )
+                }
+            }
             Text(
                 text = "pastecam",
                 color = colors.ink,

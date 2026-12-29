@@ -26,4 +26,22 @@ Open this folder in Android Studio, allow Gradle to sync, then run the `app` con
 - Apps that block screenshots (banking apps, private browser tabs) come out black, so Pastecam says it can't capture them and leaves the clipboard as it was.
 - Photos in the private cache are deleted 24 hours after they were taken, the last one included, without the app being open. Android can hold this back, usually by less than an hour, and a phone that is switched off does it after the next start. If you force stop pastecam, it waits until you open the app again. The cache also holds at most about 20 photos. Photos you saved are never touched.
 
+## Updates
+
+pastecam updates itself from this repo's [releases](https://github.com/linnathoncode/pastecam/releases). When you open it, it asks GitHub for a newer version, at most once an hour. If there is one, a dot shows on the logo. Tap the logo for the version and the **Update** button. Nothing is downloaded before you press it. This is the only thing pastecam uses the internet for; photos never leave the phone by themselves.
+
+The first time, Android asks you to allow pastecam to install apps. After that it installs the update and closes the app. On Android 12 and newer it usually does that without asking again; on older versions it asks each time.
+
+What it checks before Android gets the file: that it comes from this repo's releases, that its size and SHA-256 are the ones GitHub lists, that it's pastecam and newer, and that it's signed with the same key as the app you have. Android checks the key again. The code is in `app/src/main/java/com/pastecamera/update`, tested in `app/src/test` (`gradlew.bat :app:testReleaseUnitTest`).
+
+### Publishing one
+
+1. Raise `appVersion` in `app/build.gradle.kts` and commit.
+2. With `JAVA_HOME` and `ANDROID_HOME` set, run `node scripts/android-release.mjs`. It builds the APK, checks its version and key, and prints the `gh release create` command.
+3. Run that command. It makes the tag and publishes the APK, for anyone to download.
+
+Build it on the same computer each time. The app is signed with that computer's debug key, `.android/debug.keystore` in your home folder. **Back that file up:** without it, no phone can update, only uninstall and start over.
+
+## Pasting
+
 Clipboard image support varies by receiving app. Test paste behavior on the specific Android apps you use.
