@@ -432,7 +432,7 @@ private fun TopChromeBar(
                             .size(11.dp)
                             .background(colors.bg, CircleShape)
                             .padding(2.dp)
-                            .background(colors.accent, CircleShape),
+                            .background(UpdateYellow, CircleShape),
                     )
                 }
             }
@@ -614,6 +614,8 @@ private fun FocusReticle(point: Offset) {
             ),
     )
 }
+
+private val UpdateYellow = Color(0xFFFFC400)
 
 private val ZoomChipWidth = 46.dp
 private val ZoomChipHeight = 28.dp
