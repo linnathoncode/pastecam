@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Raise this for a release. Android compares version codes, so 0.2.0 is 2000.
+val appVersion = "0.1.0"
+
 android {
     namespace = "com.pastecamera"
     compileSdk = 35
@@ -12,8 +15,8 @@ android {
         applicationId = "com.pastecamera"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
+        versionName = appVersion
     }
 
     buildTypes {
@@ -62,4 +65,7 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.json) // Android's own is empty in unit tests
 }
