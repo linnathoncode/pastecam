@@ -5,7 +5,7 @@ plugins {
 }
 
 // Raise this for a release. Android compares version codes, so 0.2.0 is 2000.
-val appVersion = "0.1.0"
+val appVersion = "0.1.1"
 
 android {
     namespace = "com.pastecamera"
